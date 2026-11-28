@@ -140,41 +140,49 @@ function useEstadoApp() {
     setAtualizando(true);
     // no app instalado, o ⟳ também procura código novo (OTA); o aviso em topo.tsx baixa e oferece aplicar
     if (NATIVO && Updates.isEnabled) Updates.checkForUpdateAsync().catch(() => {});
+    // versão do app: em paralelo, sem segurar o ⟳ (só avisa se o APK instalado ficou velho demais)
+    verificarVersao().then(nova => {
+      if (NATIVO && nova && nova.tipo === 'app') {
+        setAviso({tipo: 'versao', texto: `🆕 Nova versão disponível do app para Android: ${nova.versao} (o seu é ${VERSAO_NATIVA}).`,
+          detalhe: 'Abra o APK baixado e toque em Atualizar (os favoritos continuam no aparelho).',
+          versao: {link: nova.link, pagina: nova.pagina, nova: nova.versao, atual: VERSAO_NATIVA || '?'}});
+      } else mostrarDica(nova);
+    }).catch(() => {});
+    const inicio = Date.now();
+    const seg = () => Math.round((Date.now() - inicio) / 1000);
+    let relogio: ReturnType<typeof setInterval> | null = null;
     try {
-      setAviso({tipo: 'info', texto: '🔄 Conectando ao servidor…'});
-      if (NATIVO) {
-        const nova = await verificarVersao();
-        if (nova && nova.tipo === 'app') {
-          setAviso({tipo: 'versao', texto: `🆕 Nova versão disponível do app para Android: ${nova.versao} (o seu é ${VERSAO_NATIVA}).`,
-            detalhe: 'Abra o APK baixado e toque em Atualizar (os favoritos continuam no aparelho). A busca de preços fica pausada até atualizar.',
-            versao: {link: nova.link, pagina: nova.pagina, nova: nova.versao, atual: VERSAO_NATIVA || '?'}});
-          return;
-        }
-        mostrarDica(nova);   // APK mais novo publicado: só sugere (a busca segue abaixo)
-      } else verificarVersao().then(mostrarDica);
+      // 1) na hora: a coleta automática mais recente (GitHub, a cada 30 min) — os preços aparecem em 1–2 s
+      setAviso({tipo: 'info', texto: '🔄 Baixando a coleta mais recente…'});
+      let atual = dadosRef.current;
+      const g = await buscarDadosGithub(20000).then(d => aplicarDados(atual, d)).catch(() => null);
+      if (g) { setDados(g.dados); setNovos(g.novos); atual = g.dados; }
+      const quando = atual.ultimaAtualizacaoTexto || 'não informado';
+      // 2) busca na hora nas lojas (servidor), com contador para ver que não travou
       const cat = categoriaBusca(sel), nomeCat = nomeCategoriaBusca(sel);
+      let fase = `🔎 Coleta de ${quando} carregada. Pedindo busca na hora às lojas`;
+      const mostrar = () => setAviso({tipo: 'info', texto: `${fase}… ${seg()}s`, detalhe: 'Pode levar até 1 minuto. Os preços já mostrados são da coleta automática.'});
+      mostrar();
+      relogio = setInterval(mostrar, 1000);
       const r = await buscarCategoria(cat, p => {
-        if (p.tipo === 'acordando') setAviso({tipo: 'info', texto: '☕ Acordando o servidor… (na primeira vez do dia pode levar até 1 minuto)'});
-        else if (p.tipo === 'fila') setAviso({tipo: 'info', texto: `⏳ ${nomeCat}: na fila — outra busca está terminando… ${p.segundos}s`});
-        else if (p.tipo === 'buscando') setAviso({tipo: 'info', texto: `🔎 Buscando preços de ${nomeCat} nas lojas… ${p.segundos}s`, detalhe: p.fontes});
+        if (p.tipo === 'acordando') fase = `☕ Coleta de ${quando} carregada. Acordando o servidor de busca na hora`;
+        else if (p.tipo === 'fila') fase = `⏳ ${nomeCat}: na fila — outra busca está terminando`;
+        else if (p.tipo === 'buscando') fase = `🔎 Buscando preços de ${nomeCat} nas lojas`;
+        mostrar();
       });
-      const atual = dadosRef.current;
-      if (!r.ok && r.motivo === 'erro') { setAviso({tipo: 'erro', texto: `⚠ ${r.mensagem}. Continuam os dados de ${atual.ultimaAtualizacaoTexto || '?'}.`}); return; }
+      clearInterval(relogio); relogio = null;
+      const depois = dadosRef.current;
       if (!r.ok) {
-        // servidor fora do ar (dormindo demais, suspenso…): carrega a coleta automática mais recente (GitHub, a cada 30 min)
-        const g = await buscarDadosGithub().then(d => aplicarDados(atual, d)).catch(() => null);
-        if (g) { setDados(g.dados); setNovos(g.novos); }
-        const quando = (g ? g.dados : atual).ultimaAtualizacaoTexto || 'não informado';
-        setAviso({tipo: 'erro', texto: `O servidor de busca nas lojas não respondeu (${r.mensagem}). ${g ? 'Carreguei' : 'Continuam'} os preços da coleta automática mais recente: ${quando}.`,
-          detalhe: 'A coleta automática roda sozinha a cada 30 minutos e não depende do servidor.'});
+        setAviso({tipo: 'erro', texto: `✔ Preços da coleta automática de ${quando}. A busca na hora nas lojas não respondeu (${r.mensagem}).`,
+          detalhe: 'A coleta automática roda sozinha a cada 30 minutos e não depende do servidor de busca na hora.'});
         return;
       }
-      const ap = await aplicarDados(atual, r.dados);
-      const final = ap ? ap.dados : atual;
+      const ap = await aplicarDados(depois, r.dados);
+      const final = ap ? ap.dados : depois;
       if (ap) { setDados(ap.dados); setNovos(ap.novos); }
       setAviso({tipo: r.falhas.length ? 'erro' : 'ok', texto: resumoBusca(cat, nomeCat, r.status, final.ultimaAtualizacaoTexto || '', ap ? ap.novos.size : 0),
         detalhe: r.falhas.length ? `Sem resposta nesta vez (mantido o preço anterior): ${r.falhas.join(' · ')}` : undefined});
-    } finally { setAtualizando(false); }
+    } finally { if (relogio) clearInterval(relogio); setAtualizando(false); }
   }, [atualizando, sel, verificarVersao, mostrarDica]);
 
   return {
