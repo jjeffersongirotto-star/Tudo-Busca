@@ -1,5 +1,5 @@
 /** Topo (logo, data, ⟳, instalar), aviso, dica de versão nova e cards de seleção. */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { T, Grad, Icone, Link, abrir } from './base';
 import { C, RAIO, RAIO_P, ehWeb, sombra } from './tema';
@@ -119,15 +119,27 @@ export function AvisoOta({ margem }: { margem: number }) {
 function AvisoOtaNativo({ margem }: { margem: number }) {
   const {isUpdateAvailable, isUpdatePending, isDownloading, downloadProgress, availableUpdate, downloadedUpdate, downloadError} = Updates.useUpdates();
   const [pediu, setPediu] = useState(false);   // tocou em "Atualizar": reinicia sozinho quando terminar de baixar
+  const [erroReinicio, setErroReinicio] = useState('');
+  const reiniciando = useRef(false);
   const manifesto = (availableUpdate ?? downloadedUpdate)?.manifest;
   const info = useMemo(() => infoOta(manifesto, Updates.manifest), [manifesto]);
+  // um único pedido de reinício por vez (antes o toque e o efeito pediam juntos e um atrapalhava o outro)
+  const reiniciar = useCallback(() => {
+    if (reiniciando.current) return;
+    reiniciando.current = true;
+    Updates.reloadAsync().catch((e: unknown) => {
+      reiniciando.current = false;
+      setPediu(false);
+      setErroReinicio(String((e as Error)?.message || e).slice(0, 120));
+    });
+  }, []);
   useEffect(() => {
-    if (pediu && isUpdatePending) Updates.reloadAsync().catch(() => setPediu(false));
-  }, [pediu, isUpdatePending]);
+    if (pediu && isUpdatePending) reiniciar();
+  }, [pediu, isUpdatePending, reiniciar]);
   const atualizar = () => {
-    setPediu(true);
-    if (isUpdatePending) Updates.reloadAsync().catch(() => setPediu(false));
-    else Updates.fetchUpdateAsync().catch(() => setPediu(false));
+    setErroReinicio('');
+    setPediu(true);   // já baixada: o efeito acima reinicia; senão baixa primeiro
+    if (!isUpdatePending) Updates.fetchUpdateAsync().catch((e: unknown) => { setPediu(false); setErroReinicio(String((e as Error)?.message || e).slice(0, 120)); });
   };
   const nome = info?.versao ? ` v${info.versao}` : '';
   if (isDownloading || (pediu && !isUpdatePending && !downloadError)) {
@@ -148,6 +160,7 @@ function AvisoOtaNativo({ margem }: { margem: number }) {
         🆕 Atualização nova disponível{nome}{info?.baixar && !isUpdatePending ? ` · ${fmtBytes(info.baixar)}` : ''}{isUpdatePending ? ' · já baixada' : ''}
       </T>
       {downloadError ? <T style={{color: '#fed7aa', fontSize: 12}}>Não consegui baixar agora. Tente de novo.</T> : null}
+      {erroReinicio ? <T style={{color: '#fed7aa', fontSize: 12}}>Não consegui reiniciar o app ({erroReinicio}). Feche o app e abra de novo: {isUpdatePending ? 'a atualização já está baixada e entra na próxima abertura.' : 'ele tenta de novo ao abrir.'}</T> : null}
       <Pressable onPress={atualizar} accessibilityRole="button" style={[st.btnVersao, {alignSelf: 'flex-start'}]} testID="btnOta">
         <T peso="negrito" style={{color: '#fff', fontSize: 13.5}}>Atualizar</T></Pressable>
     </View>
