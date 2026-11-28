@@ -48,7 +48,19 @@ const GENERICAS = new Set(('compra compras pedido pedidos carrinho site app apli
   + 'participantes participante selecionados selecionadas selecionado elegíveis especial especiais categoria abatimento finalizar vendedores canais vitrine preço preco etapa momento tag terceiros matéria curadoria hora pagar resumo vantagem vantagens fechar benefícios busca identificação achados com cadastro longa alta ponta alto modelos atualização fechamento estreia sacola total configurações parceiro antecipa máximo conteúdo carrinho. '
   + 'off outubro novembro dezembro madrugada noite manhã tarde fim prime vendidos vendido elegíveis compras. oferta. a o as os um uma').split(' '));
 
-export const TEXTO_CUPOM = (c: Cupom) => ((c.descricao || '') + ' . ' + (c.regras || '') + (c.condicoes && c.condicoes !== 'Confira as regras no site da loja' && c.condicoes !== c.regras ? ' . ' + c.condicoes : ''));
+/** Memória por cupom (o mesmo cupom é avaliado para centenas de produtos: o que só depende do cupom é calculado uma vez). */
+const memos = new Map<string, WeakMap<object, unknown>>();
+function porCupom<T>(nome: string, c: Cupom, f: () => T): T {
+  let m = memos.get(nome);
+  if (!m) memos.set(nome, m = new WeakMap());
+  if (m.has(c)) return m.get(c) as T;
+  const v = f();
+  m.set(c, v);
+  return v;
+}
+
+export const TEXTO_CUPOM = (c: Cupom) => porCupom('texto', c, () => textoCupom(c));
+const textoCupom = (c: Cupom) => ((c.descricao || '') + ' . ' + (c.regras || '') + (c.condicoes && c.condicoes !== 'Confira as regras no site da loja' && c.condicoes !== c.regras ? ' . ' + c.condicoes : ''));
 const semExclusoes = (t: string) => t.replace(/n[aã]o\s+(?:[eé]\s+)?(?:aplic[aá]vel|v[aá]lid[oa]|vale|se\s+aplica|cumulativ[oa])[^.;!]*/gi, ' ').replace(/exceto[^.;!]*/gi, ' ');
 
 export function especifico(bruto: string): string {
@@ -82,21 +94,32 @@ export interface Escopo { tipo: TipoEscopo; motivo?: string }
 const MARCAS_CUPOM = /\b(alienware|lenovo|ideapad|legion|\bloq\b|asus|vivobook|zenbook|\brog\b|acer|nitro|predator|aspire|samsung|galaxy|dell|inspiron|latitude|\bhp\b|victus|omen|apple|macbook|positivo|vaio|\bmsi\b|avell|multilaser|sony|xbox|nintendo|gigabyte|husky|redragon|iphone|ipad|motorola|moto\s?g\d*|xiaomi|redmi|poco)\b/g;
 /** Cupom que cita uma marca/linha ou um código de modelo que o produto não tem (ex.: "citado para Notebook Alienware 15
  *  DA15-C5210H-A30" não vale para um Lenovo). Só quando conhecemos o nome do produto. */
+const cacheMarcas = new Map<string, {marcasTexto: string[]; codigos: string[]}>();
+function marcasECodigos(bruto: string) {
+  let r = cacheMarcas.get(bruto);
+  if (!r) {
+    const t = semExclusoes(bruto), tl = t.toLowerCase();
+    r = {marcasTexto: [...new Set([...tl.matchAll(MARCAS_CUPOM)].map(m => m[1]))],
+      codigos: [...t.matchAll(/\b([A-Z0-9]{2,}(?:-[A-Z0-9]{2,}){1,3})\b/g)].map(m => m[1]).filter(cod => /\d/.test(cod) && /[A-Z]/.test(cod) && cod.length >= 8)};
+    cacheMarcas.set(bruto, r);
+  }
+  return r;
+}
+
 export function citaOutroModelo(bruto: string, nome?: string, loja?: string): string {
   if (!nome) return '';
-  const t = semExclusoes(bruto), tl = t.toLowerCase(), nl = nome.toLowerCase(), nu = nome.toUpperCase().replace(/\s+/g, '');
+  const nl = nome.toLowerCase(), nu = nome.toUpperCase().replace(/\s+/g, '');
   const lj = (loja || '').toLowerCase();   // a marca da própria loja (ex.: "Dell" na Dell.com) não conta
-  const marcas = [...new Set([...tl.matchAll(MARCAS_CUPOM)].map(m => m[1]))].filter(m => !lj.includes(m));
+  const {marcasTexto, codigos} = marcasECodigos(bruto);
+  const marcas = marcasTexto.filter(m => !lj.includes(m));
   if (marcas.length && !marcas.some(m => nl.includes(m))) return marcas[0];
-  for (const m of t.matchAll(/\b([A-Z0-9]{2,}(?:-[A-Z0-9]{2,}){1,3})\b/g)) {
-    const cod = m[1];
-    if (/\d/.test(cod) && /[A-Z]/.test(cod) && cod.length >= 8 && !nu.includes(cod)) return cod;
-  }
+  for (const cod of codigos) if (!nu.includes(cod)) return cod;
   return '';
 }
 
 /** Condições que podem impedir o uso (mostradas junto do preço com cupom). */
-export function condicoesCupom(c: Cupom): string[] {
+export function condicoesCupom(c: Cupom): string[] { return porCupom('condicoesCupom', c, () => condicoesCupomCalc(c)); }
+function condicoesCupomCalc(c: Cupom): string[] {
   const t = TEXTO_CUPOM(c).toLowerCase(), out: string[] = [];
   if (/primeira\s+compra|primeiro\s+pedido|novos?\s+clientes?|nunca\s+(?:comprou|compraram)|1[ªa]\s+compra/.test(t)) out.push('só na 1ª compra na loja');
   if (/(?:exclusiv\w*|somente|apenas|s[oó])\s+(?:no|pelo|para\s+o)\s+(?:app|aplicativo)|\bno\s+app\b|pelo\s+app|baixe\s+o\s+app/.test(t)) out.push('só no app da loja');
@@ -108,11 +131,22 @@ export function condicoesCupom(c: Cupom): string[] {
 
 const TIPO_PRODUTO = /\b(?:microfones?|mouses?|teclados?|cadeiras?|monitor(?:es)?|webcams?|mesas?|placas?\s+de\s+v[ií]deo|placas?-m[aã]e|processador(?:es)?|mem[oó]rias?|ssds?|impressoras?|roteador(?:es)?|smart\s?tvs?|notebooks?|caixas?\s+de\s+som|soundbars?)\b/;
 export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: string; loja?: string; vendedor?: string}): Escopo {
-  const sec = secaoDe(n), bruto = TEXTO_CUPOM(c), t = semExclusoes(bruto).toLowerCase();
-  const r = restricaoCupom(c, sec);
-  if (r) return {tipo: 'fora', motivo: r};
+  const sec = secaoDe(n), bruto = TEXTO_CUPOM(c);
+  const base = porCupom<Map<string, Escopo>>('escopo', c, () => new Map());
+  const chave = `${sec}|${n.item || ''}`;
+  const r0 = base.get(chave) ?? escopoSemNome(c, n, sec, bruto);
+  base.set(chave, r0);
+  if (r0.tipo === 'fora') return r0;
   const outro = citaOutroModelo(bruto, n.nome, n.nome ? lojaCupomDe(n as Produto) : '');
   if (outro) return {tipo: 'outro', motivo: `cupom de outra marca ou modelo (${outro})`};
+  return r0;
+}
+
+/** Escopo pelo que não depende do nome do produto (seção, item, texto e código do cupom). */
+function escopoSemNome(c: Cupom, n: {secao?: string; item?: string}, sec: string, bruto: string): Escopo {
+  const t = semExclusoes(bruto).toLowerCase();
+  const r = restricaoCupom(c, sec);
+  if (r) return {tipo: 'fora', motivo: r};
   const it = itemCfg(n);
   if (it && it.cupomItem && it.cupomItem.test(t)) return {tipo: 'item'};
   // cupom que cita outro tipo de produto (microfone, mouse, cadeira…) não vale para console/controle, mesmo dizendo "gamer"
@@ -150,14 +184,16 @@ export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: 
 export const PESO_ESCOPO: Partial<Record<TipoEscopo, number>> = {item: 4, geral: 2, selecao: 1};
 export const ROTULO_ESCOPO: Record<'item' | 'geral' | 'selecao', [string, string]> = {item: ['orig', 'do item'], geral: ['', 'geral da loja'], selecao: ['velho', 'itens selecionados']};
 
-export function minimoCupom(c: Cupom): number | null {
+export function minimoCupom(c: Cupom): number | null { return porCupom('minimoCupom', c, () => minimoCupomCalc(c)); }
+function minimoCupomCalc(c: Cupom): number | null {
   if (c.minimo) return c.minimo;
   const m = TEXTO_CUPOM(c).toLowerCase().match(/(?:acima\s+de|a\s+partir\s+de|superiores?\s+a|m[ií]nim[oa]\s+(?:de\s+)?(?:compra\s+)?(?:de\s+)?)\s*r\$\s*([\d.]+(?:,\d{1,2})?)/);
   return m ? numBR(m[1]) : null;
 }
 
 export type Desconto = {tipo: 'R$'; v: number} | {tipo: '%'; v: number; teto: number | null};
-export function descontoCupom(c: Cupom): Desconto | null {
+export function descontoCupom(c: Cupom): Desconto | null { return porCupom('descontoCupom', c, () => descontoCupomCalc(c)); }
+function descontoCupomCalc(c: Cupom): Desconto | null {
   const t = TEXTO_CUPOM(c).toLowerCase(), min = minimoCupom(c);
   const teto = t.match(/(?:desconto\s+m[aá]ximo\s+de|limitad[oa]\s+a|limite\s+de|abatimento\s+m[aá]ximo\s+de|m[aá]ximo\s+de)\s*r\$\s*([\d.]+(?:,\d{1,2})?)/);
   const fixo = t.match(/r\$\s*([\d.]+(?:,\d{1,2})?)\s*(?:off|de\s+desconto|de\s+economia|a\s+menos)/) || t.match(/(?:desconto\s+de|ganhe|ganhar|garanta|economize|economia\s+de|receba)\s*r\$\s*([\d.]+(?:,\d{1,2})?)/);
@@ -223,7 +259,16 @@ export interface PrecoComCupom {
 }
 export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean};
 /** Preço final que o usuário paga: aplica cada cupom da loja que vale para o item (categoria, modelo e compra mínima). */
+const cachePreco = new WeakMap<Cupom[], Map<string, PrecoComCupom>>();
 export function precoComCupom(cupons: Cupom[], n: Produto): PrecoComCupom {
+  let m = cachePreco.get(cupons);
+  if (!m) cachePreco.set(cupons, m = new Map());
+  const k = `${n.id}|${n.precoNum}|${n.secao || ''}|${n.item || ''}`;
+  let r = m.get(k);
+  if (!r) { r = precoComCupomCalc(cupons, n); m.set(k, r); }
+  return r;
+}
+function precoComCupomCalc(cupons: Cupom[], n: Produto): PrecoComCupom {
   const preco = n.precoNum as number;
   const l = cuponsDaLoja(cupons, n);
   const ok = l.filter(x => x.e.tipo !== 'selecao' && x.a.estimado != null && x.a.estimado < preco)
