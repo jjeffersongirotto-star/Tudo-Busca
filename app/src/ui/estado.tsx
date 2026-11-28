@@ -9,7 +9,7 @@ import { separarSecoes, produtosSel as produtosSelL, mudarSelecao, secaoAtual, i
 import { calcularNotas } from '@/logica/nota';
 import { calcularOfertas } from '@/logica/ofertas';
 import { calcularDestaques, type Destaque } from '@/logica/destaques';
-import { contextoCupons, precoComCupom, precoFinal } from '@/logica/cupons';
+import { contextoCupons, precoComCupom } from '@/logica/cupons';
 import { FILTROS_PADRAO, POR_PAGINA, type EstadoFiltros } from '@/logica/filtros';
 import { FILTROS_G_PADRAO, type EstadoFiltrosG } from '@/logica/ofertas';
 import { decidirVersao, type ResultadoVersao, type RespostaVersao } from '@/logica/versao';
@@ -82,7 +82,9 @@ function useEstadoApp() {
   const [destaques, setDestaques] = useState<Destaque[]>([]);
   useEffect(() => {
     if (!dados.produtos.length) return;
-    const t = setTimeout(() => setDestaques(calcularDestaques(dados.produtos, n => precoFinal(precoComCupom(dados.cupons, n), n))), 400);
+    // só o cupom que com certeza vale (quadro verde); o "se valer" (itens selecionados) não conta para destaque
+    const pago = (n: Produto) => precoComCupom(dados.cupons, n).melhor?.a.estimado ?? n.precoNum ?? 1e12;
+    const t = setTimeout(() => setDestaques(calcularDestaques(dados.produtos, pago)), 400);
     return () => clearTimeout(t);
   }, [dados]);
   // destaques: de tudo ao abrir; depois que a pessoa escolhe uma seção, só dela
