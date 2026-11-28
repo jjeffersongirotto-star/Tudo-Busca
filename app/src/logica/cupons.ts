@@ -226,7 +226,16 @@ export function avaliarCupom(c: Cupom, n: Produto): Avaliacao {
 
 export interface CupomDoProduto { c: Cupom; e: Escopo; a: Avaliacao; geral: boolean }
 /** Cupons ativos da loja do produto que valem para ele: do item → gerais → de seleção. */
+const cacheDaLoja = new WeakMap<Cupom[], Map<string, CupomDoProduto[]>>();
 export function cuponsDaLoja(cupons: Cupom[], n: Produto): CupomDoProduto[] {
+  let m = cacheDaLoja.get(cupons);
+  if (!m) cacheDaLoja.set(cupons, m = new Map());
+  const k = `${n.id}|${n.precoNum}|${n.secao || ''}|${n.item || ''}`;
+  let r = m.get(k);
+  if (!r) { r = cuponsDaLojaCalc(cupons, n); m.set(k, r); }
+  return r;
+}
+function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   const loja = lojaCupomDe(n);
   const ordemAval = (a: Avaliacao) => a.atinge === false ? 2 : a.estimado != null ? 0 : 1;
   return cupons.filter(c => c.ativo !== false && lojaDoCupom(c) === loja)
