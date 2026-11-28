@@ -1,10 +1,10 @@
 /** Informações completas de um produto (painel da direita e card aberto) + cupons da loja que podem valer. */
 import { useState } from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
-import { T, Meta, Tag, Botao, Foto, Recolhivel, abrir } from './base';
+import { T, Meta, Tag, Botao, Foto, Recolhivel, Link, abrir } from './base';
 import { C, COR_CAT, COR_PERFIL, RAIO_P } from './tema';
 import { useApp } from './estado';
-import type { Produto } from '@/logica/tipos';
+import type { Cupom, Produto } from '@/logica/tipos';
 import { CATEGORIAS, rotuloParte, pontuar, P_HW, P_PRECO, type Pontuacao } from '@/logica/nota';
 import { CLASSE_PERFIL, ICONE_TIPO } from '@/logica/filtros';
 import { OFERTA, grupoG } from '@/logica/ofertas';
@@ -42,6 +42,19 @@ function CodigoCopiavel({ codigo }: { codigo?: string }) {
   );
 }
 
+/** O que é preciso para usar o cupom (regras/condições do site de cupons); sem regras: avisa e aponta a fonte. */
+const SEM_REGRA = /^\s*confira as regras no site da loja\.?\s*$/i;
+export function ComoUsar({ c }: { c: Cupom }) {
+  const partes = [c.regras, c.condicoes].filter((t): t is string => !!t && !SEM_REGRA.test(t));
+  const texto = [...new Set(partes)].join(' · ');
+  return (
+    <T style={{width: '100%', fontSize: 12, color: texto ? '#cbd5e1' : C.fraco, lineHeight: 17}}>
+      📜 {texto ? <>Como usar: {texto}</> : 'O site do cupom não informa as regras: teste no carrinho'}
+      {c.fonteUrl ? <>{' · '}<Link url={c.fonteUrl} style={{fontSize: 12}}>ver em {c.fonte || 'site do cupom'}</Link></> : null}
+    </T>
+  );
+}
+
 function LinhaCupom({ x, n }: { x: CupomDoProduto; n: Produto }) {
   const {c, a, e} = x;
   const rot = ROTULO_ESCOPO[e.tipo as 'item' | 'geral' | 'selecao'];
@@ -55,8 +68,9 @@ function LinhaCupom({ x, n }: { x: CupomDoProduto; n: Produto }) {
       <Meta style={{width: '100%'}}>
         {a.min == null ? 'Compra mínima: não informada' : a.atinge ? `✔ atinge a compra mínima de ${reais(a.min)}` : `✖ compra mínima de ${reais(a.min)} — faltam ${reais(a.min - (n.precoNum || 0))}`}
         {a.estimado != null ? <T peso="extra" style={{fontSize: 12.3}}> · preço estimado com o cupom: {reais(a.estimado)}</T> : null}
-        {a.aviso ? ' · ' + a.aviso : ''}{a.condicoes?.length ? ' · ⚠ ' + a.condicoes.join(', ') : ''}{e.tipo === 'selecao' ? ' · ' + e.motivo : ''}{c.regras ? '\nRegras: ' + c.regras : ''}
+        {a.aviso ? ' · ' + a.aviso : ''}{a.condicoes?.length ? ' · ⚠ ' + a.condicoes.join(', ') : ''}{e.tipo === 'selecao' ? ' · ' + e.motivo : ''}
       </Meta>
+      <ComoUsar c={c} />
     </View>
   );
 }
