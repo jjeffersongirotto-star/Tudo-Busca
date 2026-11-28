@@ -44,6 +44,7 @@ function useEstadoApp() {
   const [dica, setDica] = useState<ResultadoVersao>(null);
   const [atualizando, setAtualizando] = useState(false);
   const dadosRef = useRef(dados);
+  const servidorForaAte = useRef(0);
   useEffect(() => { dadosRef.current = dados; }, [dados]);
 
   // carga: cópia do aparelho na hora; depois a última coleta automática (GitHub, sem acordar o servidor); o servidor só se o GitHub falhar
@@ -158,6 +159,15 @@ function useEstadoApp() {
       const g = await buscarDadosGithub(20000).then(d => aplicarDados(atual, d)).catch(() => null);
       if (g) { setDados(g.dados); setNovos(g.novos); atual = g.dados; }
       const quando = atual.ultimaAtualizacaoTexto || 'não informado';
+      // próxima coleta automática (a cada 30 min, minutos 7 e 37; o GitHub às vezes atrasa alguns minutos)
+      const ult = Date.parse(atual.ultimaAtualizacao || '');
+      const proxima = Number.isFinite(ult) ? new Date(ult + 30 * 60000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'}) : '';
+      const okColeta = {tipo: 'ok' as const, texto: `✔ Preços atualizados: coleta automática de ${quando}.${proxima ? ` Próxima por volta das ${proxima}.` : ''}`};
+      // servidor de busca na hora falhou há pouco: não tenta de novo por 15 min (o ⟳ fica instantâneo)
+      if (Date.now() < servidorForaAte.current) {
+        setAviso({...okColeta, detalhe: 'A busca na hora nas lojas está fora do ar no momento; a coleta automática segue normal.'});
+        return;
+      }
       // 2) busca na hora nas lojas (servidor), com contador para ver que não travou
       const cat = categoriaBusca(sel), nomeCat = nomeCategoriaBusca(sel);
       let fase = `🔎 Coleta de ${quando} carregada. Pedindo busca na hora às lojas`;
@@ -173,8 +183,10 @@ function useEstadoApp() {
       clearInterval(relogio); relogio = null;
       const depois = dadosRef.current;
       if (!r.ok) {
-        setAviso({tipo: 'erro', texto: `✔ Preços da coleta automática de ${quando}. A busca na hora nas lojas não respondeu (${r.mensagem}).`,
-          detalhe: 'A coleta automática roda sozinha a cada 30 minutos e não depende do servidor de busca na hora.'});
+        // não é erro para quem usa: os preços já vieram da coleta automática; o detalhe técnico fica só no registro
+        servidorForaAte.current = Date.now() + 15 * 60000;
+        console.warn('busca na hora indisponível:', r.mensagem);
+        setAviso({...okColeta, detalhe: 'A busca na hora nas lojas está fora do ar no momento; a coleta automática segue normal.'});
         return;
       }
       const ap = await aplicarDados(depois, r.dados);
