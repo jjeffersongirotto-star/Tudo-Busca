@@ -1,6 +1,6 @@
 /** Topo (logo, data, ⟳, instalar), aviso, dica de versão nova e cards de seleção. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, View, StyleSheet, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { T, Grad, Icone, Link, abrir } from './base';
 import { C, RAIO, RAIO_P, ehWeb, sombra } from './tema';
 import { useApp, NATIVO, VERSAO_NATIVA, type Aviso } from './estado';
@@ -120,15 +120,27 @@ function AvisoOtaNativo({ margem }: { margem: number }) {
   const {isUpdateAvailable, isUpdatePending, isDownloading, downloadProgress, availableUpdate, downloadedUpdate, downloadError} = Updates.useUpdates();
   const [pediu, setPediu] = useState(false);   // tocou em "Atualizar": reinicia sozinho quando terminar de baixar
   const [erroReinicio, setErroReinicio] = useState('');
+  const [reiniciandoTela, setReiniciandoTela] = useState(false);
   const reiniciando = useRef(false);
+  // relógio do download: mostra os segundos mesmo quando a porcentagem demora a mudar (para não parecer travado)
+  const [inicio, setInicio] = useState<number | null>(null);
+  const [seg, setSeg] = useState(0);
+  const baixando = isDownloading || (pediu && !isUpdatePending && !downloadError);
+  useEffect(() => {
+    if (!baixando || !inicio) return;
+    const t = setInterval(() => setSeg(Math.round((Date.now() - inicio) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [baixando, inicio]);
   const manifesto = (availableUpdate ?? downloadedUpdate)?.manifest;
   const info = useMemo(() => infoOta(manifesto, Updates.manifest), [manifesto]);
   // um único pedido de reinício por vez (antes o toque e o efeito pediam juntos e um atrapalhava o outro)
   const reiniciar = useCallback(() => {
     if (reiniciando.current) return;
     reiniciando.current = true;
+    setReiniciandoTela(true);
     Updates.reloadAsync().catch((e: unknown) => {
       reiniciando.current = false;
+      setReiniciandoTela(false);
       setPediu(false);
       setErroReinicio(String((e as Error)?.message || e).slice(0, 120));
     });
@@ -137,19 +149,34 @@ function AvisoOtaNativo({ margem }: { margem: number }) {
     if (pediu && isUpdatePending) reiniciar();
   }, [pediu, isUpdatePending, reiniciar]);
   const atualizar = () => {
+    if (pediu) return;   // já tocou: não pede de novo
     setErroReinicio('');
+    setInicio(Date.now());
+    setSeg(0);
     setPediu(true);   // já baixada: o efeito acima reinicia; senão baixa primeiro
     if (!isUpdatePending) Updates.fetchUpdateAsync().catch((e: unknown) => { setPediu(false); setErroReinicio(String((e as Error)?.message || e).slice(0, 120)); });
   };
   const nome = info?.versao ? ` v${info.versao}` : '';
-  if (isDownloading || (pediu && !isUpdatePending && !downloadError)) {
+  if (reiniciandoTela) return (
+    <View style={[st.dica, st.ota, {marginHorizontal: margem}]} testID="avisoOta">
+      <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+        <ActivityIndicator color="#c4b5fd" />
+        <T peso="negrito" style={{color: '#ede9fe', fontSize: 13.2}}>🔄 Reiniciando o app com a versão nova{nome}…</T>
+      </View>
+    </View>
+  );
+  if (baixando) {
     const pr = progressoOta(downloadProgress, info);
     return (
       <View style={[st.dica, st.ota, {marginHorizontal: margem}]} testID="avisoOta">
-        <T peso="negrito" style={{color: '#ede9fe', fontSize: 13.2}}>⬇️ Baixando a atualização{nome}</T>
-        <View style={st.barraOta}><View style={[st.barraOtaCheia, {width: `${pr.pct}%`}]} /></View>
+        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+          <ActivityIndicator color="#c4b5fd" />
+          <T peso="negrito" style={{color: '#ede9fe', fontSize: 13.2, flexShrink: 1}}>⬇️ Baixando a atualização{nome}</T>
+        </View>
+        <View style={st.barraOta}><View style={[st.barraOtaCheia, {width: `${Math.max(pr.pct, 2)}%`}]} /></View>
         <T style={{color: '#ddd6fe', fontSize: 12.3}} testID="progressoOta">
-          {info?.baixar ? `${fmtBytes(pr.bytes)} de ${fmtBytes(info.baixar)} · ` : ''}{pr.pct}%</T>
+          {info?.baixar ? `${fmtBytes(pr.bytes)} de ${fmtBytes(info.baixar)} · ` : ''}{pr.pct}%{inicio ? ` · ${seg}s` : ''}</T>
+        {seg >= 60 ? <T style={{color: '#fed7aa', fontSize: 12}}>Está demorando (internet lenta?). Pode continuar esperando, ou fechar e abrir o app: ele termina de baixar sozinho.</T> : null}
       </View>
     );
   }
@@ -161,8 +188,10 @@ function AvisoOtaNativo({ margem }: { margem: number }) {
       </T>
       {downloadError ? <T style={{color: '#fed7aa', fontSize: 12}}>Não consegui baixar agora. Tente de novo.</T> : null}
       {erroReinicio ? <T style={{color: '#fed7aa', fontSize: 12}}>Não consegui reiniciar o app ({erroReinicio}). Feche o app e abra de novo: {isUpdatePending ? 'a atualização já está baixada e entra na próxima abertura.' : 'ele tenta de novo ao abrir.'}</T> : null}
-      <Pressable onPress={atualizar} accessibilityRole="button" style={[st.btnVersao, {alignSelf: 'flex-start'}]} testID="btnOta">
-        <T peso="negrito" style={{color: '#fff', fontSize: 13.5}}>Atualizar</T></Pressable>
+      <Pressable onPress={atualizar} disabled={pediu} accessibilityRole="button" accessibilityState={{busy: pediu}}
+        style={({pressed}) => [st.btnVersao, {alignSelf: 'flex-start', flexDirection: 'row', gap: 8}, (pressed || pediu) && {opacity: 0.75}]} testID="btnOta">
+        {pediu ? <ActivityIndicator color="#fff" size="small" /> : null}
+        <T peso="negrito" style={{color: '#fff', fontSize: 13.5}}>{pediu ? (isUpdatePending ? 'Reiniciando…' : 'Baixando…') : 'Atualizar'}</T></Pressable>
     </View>
   );
 }
