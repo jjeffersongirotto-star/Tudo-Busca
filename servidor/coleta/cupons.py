@@ -91,6 +91,7 @@ SITES = {
     # Promobit: testado em 27/11/2026, +653 cupons com o mesmo leitor (JSON embutido). Pelando foi testado e não trouxe nenhum.
     'Promobit': 'https://www.promobit.com.br/cupons/loja/{s}/',
 }
+SITES_SO_COM_DESCRICAO = {'Promobit'}
 _CODIGO = re.compile(r'^[A-Z0-9][A-Z0-9_\-]{3,24}$')
 _NAO = re.compile(r'^(NULL|NONE|TRUE|FALSE|UNDEFINED|CUPOM|CODIGO|COPIAR|ATIVAR|OFERTA|DESCONTO|PROMO|VER|HTTPS?|WWW|NAN|\d+)$')
 _CHAVES_COD = ('code', 'couponCode', 'coupon_code', 'voucherCode', 'promoCode', 'codigo', 'cupom')
@@ -231,6 +232,9 @@ async def coletar(http, lojas=None):
         for c in cups:
             if _outra_loja(loja, c.get('descricao')):
                 continue
+            # Promobit: código sem título/descrição é quase sempre de outra parte da página (propaganda, outras lojas)
+            if site in SITES_SO_COM_DESCRICAO and len((c.get('descricao') or '').strip()) < 12:
+                continue
             st['cupons'] += 1
             chave = (loja, c['codigo'])
             if chave not in achados:
@@ -239,6 +243,14 @@ async def coletar(http, lojas=None):
             for k in ('descricao', 'validade', 'desconto', 'regras'):
                 if not achados[chave].get(k) and c.get(k):
                     achados[chave][k] = c[k]
+    # o mesmo código em 3 lojas ou mais, visto só no Promobit: é da página (ex.: PROMOBIT10, AZP5), não da loja
+    lojas_do_codigo = {}
+    for (loja, cod), c in achados.items():
+        if all(f['nome'] in SITES_SO_COM_DESCRICAO for f in c['fontes']):
+            lojas_do_codigo.setdefault(cod, set()).add(loja)
+    for (loja, cod) in list(achados):
+        if len(lojas_do_codigo.get(cod, ())) >= 3:
+            del achados[(loja, cod)]
     log.info('Cupons por site: %s', por_site)
     if not any(v['paginas'] for v in por_site.values()):
         return None, 'nenhum site de cupons respondeu'
@@ -250,6 +262,10 @@ def juntar(antigos, novos, hoje_txt, lojas=None):
     lojas: lojas consultadas nesta coleta; cupons de outras lojas ficam como estavam."""
     por_chave = {}
     for c in antigos:
+        # limpeza: cupons do Promobit guardados antes do filtro, sem descrição ("Cupom KaBuM!") e sem outra fonte
+        if c.get('fonte') in SITES_SO_COM_DESCRICAO and not c.get('fontesExtras') and \
+                (c.get('descricao') or '').strip() == f"Cupom {c.get('loja') or 'Dell.com'}":
+            continue
         por_chave[(c.get('loja') or 'Dell.com', c.get('codigo'))] = dict(c)
     vistos = set()
     for n in novos:
