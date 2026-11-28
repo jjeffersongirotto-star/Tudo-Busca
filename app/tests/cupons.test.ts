@@ -120,3 +120,14 @@ describe('cupons de peças de computador', () => {
     expect(escopoCupom(cup('CASANINJA10', 'Desconto KaBuM!: 10% OFF nos produtos participantes', 'Garanta economia com 10% OFF em produtos de tecnologia participantes.'), ssd).tipo).toBe('selecao');
   });
 });
+
+describe('cupom de seleção com desconto grande', () => {
+  const ds = {id: 'x', loja: 'KaBuM!', secao: 'games', sub: 'acessorios', item: 'controle-ps5', precoNum: 371.07, nome: 'Controle Sem Fio Sony DualSense PS5'} as Produto;
+  const cup = (codigo: string, descricao: string, regras = '') => ({id: codigo, codigo, loja: 'KaBuM!', descricao, regras, ativo: true}) as unknown as Cupom;
+  it('JOGUIN (45% "produtos específicos") não vira o preço "se valer"; fica para testar', () => {
+    const r = precoComCupom([cup('JOGUIN', 'Cupom KaBuM! libera 45% de desconto agora', 'Promoção aplicada a produtos específicos.'),
+      cup('NOVAFONTE', 'Garanta descontos no site com 15% aplicando cupom KaBuM!', 'Oferta válida para itens selecionados')], ds);
+    expect(r.talvez).toBeNull();
+    expect(r.talvezOutros.map(x => x.c.codigo)).toEqual(['JOGUIN']);   // NOVAFONTE: código de fonte, não vale para controle
+  });
+});

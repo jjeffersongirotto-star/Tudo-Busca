@@ -93,7 +93,7 @@ const TagVelho = ({ n }: { n: Produto }) => n.precoAntigo ? <Tag fundo="rgba(251
 
 /** Preço final com o melhor cupom que vale para o item (categoria, modelo e compra mínima conferidos). */
 function VocePaga({ n, pc }: { n: Produto; pc?: PrecoComCupom }) {
-  if (!pc || (!pc.melhor && !pc.talvez)) return null;
+  if (!pc || (!pc.melhor && !pc.talvez && !pc.talvezOutros.length)) return null;
   const m = pc.melhor;
   return (
     <View style={st.vocePaga} testID="vocePaga">
@@ -111,6 +111,9 @@ function VocePaga({ n, pc }: { n: Produto; pc?: PrecoComCupom }) {
           <T style={{color: '#7dd3fc', fontSize: 11.8}}>economia de {reais((n.precoNum || 0) - pc.talvez.estimado)} · vale só para itens selecionados{pc.talvez.provavel ? ', e o código cita este tipo de produto' : ''}</T>
           {pc.talvezOutros.length ? <T style={{color: '#7dd3fc', fontSize: 11.8}}>outros para testar: {pc.talvezOutros.map(x => `${x.c.codigo} (${rotuloDesconto(descontoCupom(x.c))} → ~${reais(x.estimado)})`).join(' · ')}</T> : null}
         </>
+      ) : null}
+      {!pc.talvez && pc.talvezOutros.length ? (
+        <T style={{color: '#7dd3fc', fontSize: 11.8}}>🔎 Cupons de itens selecionados para testar no carrinho (pouco provável que valham para este item): {pc.talvezOutros.map(x => `${x.c.codigo} (${rotuloDesconto(descontoCupom(x.c))})`).join(' · ')}</T>
       ) : null}
     </View>
   );

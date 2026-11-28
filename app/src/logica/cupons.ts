@@ -62,7 +62,7 @@ export function especifico(bruto: string): string {
 }
 
 /** Código que traz a marca/categoria (ex.: PHILCO50, LUUNA200, MOVEIS8) indica cupom de outro produto. */
-const CODIGO_OUTRO = /philco|brit[aâ]nia|britania|midea|elux|electrolux|jbl|luuna|positivo|samsung|^lg|^wap|asics|mantecorp|forever|tcl|elgin|starlink|^star\d|apple|iphone|xiaomi|motorola|^moto|lenovo|^dell|acer|asus|^rog|husky|kingston|brother|epson|razer|anycubic|signature|^grow|^west|^pet\d|moveis|clima|nintendo|xbox|^tv\d|^note|^nb\d|impressora|scanner|^ssd|^mou\d|^mb\d|^ar\w*\d|cafe|^edge|kids|lacta|elma|gulo|baby|instala|madesa|toy|^sono|biscoito|^super\d|brinquedo|eletro|^moto\d|^hello|^quero\d{3}|moda|beleza|pneu|bike|suplement|creatina|^cpu|placa|monitor|tablet|ideatab|avell|^cama|cozinha|limpeza|^buds/i;
+const CODIGO_OUTRO = /fonte|philco|brit[aâ]nia|britania|midea|elux|electrolux|jbl|luuna|positivo|samsung|^lg|^wap|asics|mantecorp|forever|tcl|elgin|starlink|^star\d|apple|iphone|xiaomi|motorola|^moto|lenovo|^dell|acer|asus|^rog|husky|kingston|brother|epson|razer|anycubic|signature|^grow|^west|^pet\d|moveis|clima|nintendo|xbox|^tv\d|^note|^nb\d|impressora|scanner|^ssd|^mou\d|^mb\d|^ar\w*\d|cafe|^edge|kids|lacta|elma|gulo|baby|instala|madesa|toy|^sono|biscoito|^super\d|brinquedo|eletro|^moto\d|^hello|^quero\d{3}|moda|beleza|pneu|bike|suplement|creatina|^cpu|placa|monitor|tablet|ideatab|avell|^cama|cozinha|limpeza|^buds/i;
 
 export function restricaoCupom(c: Cupom, sec: string): string {
   const t = TEXTO_CUPOM(c).toLowerCase(), propria = PALAVRAS_SECAO[sec] || /$^/;
@@ -123,7 +123,7 @@ export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: 
   const sel = SELECAO.test(t);
   const cod = c.codigo || '';
   if (sec === 'games' && /ps5|play|game|jogo|gamer/i.test(cod) && cat !== 'Games' && !it?.cupomOutro?.test(t)) return {tipo: 'selecao', motivo: 'o código sugere games: confira se este item participa'};
-  if (CODIGO_OUTRO.test(cod) && !(sec === 'computadores' && cat === 'Computadores')) return {tipo: 'outro', motivo: `o código (${cod}) indica outra marca ou produto`};
+  if (CODIGO_OUTRO.test(cod) && !(it?.cupom && it.cupom.test(cod)) && !(sec === 'computadores' && cat === 'Computadores')) return {tipo: 'outro', motivo: `o código (${cod}) indica outra marca ou produto`};
   if (sec === 'games') {
     if (outroTipo && (cat === 'Games' || cat === 'Informática')) return outroTipo;
     if (cat === 'Games') return /acess[oó]rios?|gamer|perif[eé]ric/.test(t) && !it?.cupomOutro?.test(t)
@@ -236,7 +236,11 @@ export function precoComCupom(cupons: Cupom[], n: Produto): PrecoComCupom {
     .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: !!(it?.cupom && it.cupom.test(x.c.codigo || ''))}))
     .filter((x): x is Talvez => x.estimado != null && x.estimado < ref - 0.5)
     .sort((a, b) => (+b.provavel - +a.provavel) || a.estimado - b.estimado);
-  return {melhor, semCondicao, talvez: lista[0] || null, talvezOutros: lista.slice(1, 3)};
+  // no quadro "Com cupom (se valer)" só entra cupom de seleção plausível: o código cita o tipo do produto, ou o desconto
+  // é de até 25%. Os de 40–45% "para produtos específicos" (ex.: JOGUIN, ENDGAME40) quase nunca valem: ficam em "outros para testar".
+  const plausivel = (x: Talvez) => x.provavel || (preco > 0 && (preco - x.estimado) / preco <= 0.25);
+  const talvez = lista.find(plausivel) || null;
+  return {melhor, semCondicao, talvez, talvezOutros: lista.filter(x => x !== talvez).slice(0, 2)};
 }
 
 /** Preço para ordenar "Menor preço com cupom": o mesmo valor do quadro "Com cupom" do card (verde = vale; azul = "se valer"),
