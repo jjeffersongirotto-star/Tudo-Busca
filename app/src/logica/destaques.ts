@@ -77,13 +77,13 @@ export function calcularDestaques(produtos: Produto[], precoPago: (n: Produto) =
   return out.sort((a, b) => b.pct - a.pct);
 }
 
-/** Escopo dos destaques: tudo (ao abrir) ou a seção + sub-card escolhidos (Computadores = PCs e peças;
- *  Computadores › Acessórios = peças; Games › Consoles = consoles…). O item (PS5, SSD…) não restringe: mostra o grupo todo. */
+/** Escopo dos destaques: tudo (ao abrir) ou a seleção da lista (seção, sub-card e item: Games › Acessórios › Controles de PS5…). */
 export function noEscopo(n: Produto, sel: Selecao | null): boolean {
   if (!sel) return true;
   const sec = secaoDe(n);
-  if (sel.secao === 'computadores') return sel.sub === 'acessorios' ? sec === 'pecas' : sec === 'computadores' || sec === 'pecas';
-  return sec === sel.secao && (!sel.sub || n.sub === sel.sub);
+  // item escolhido (Controles de PS5, SSD…): só ele, igual à lista; "Todos os …" (item vazio): o sub-card inteiro
+  if (sel.secao === 'computadores') return sel.sub === 'acessorios' ? sec === 'pecas' && (!sel.item || n.item === sel.item) : sec === 'computadores' || sec === 'pecas';
+  return sec === sel.secao && (!sel.sub || n.sub === sel.sub) && (!sel.item || n.item === sel.item);
 }
 
 /** Seleção que mostra o produto na lista (para abrir o card ao tocar no destaque). */

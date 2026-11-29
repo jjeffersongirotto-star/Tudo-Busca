@@ -29,3 +29,12 @@ describe('destaques', () => {
     expect(mudarSelecao(SELECAO_PADRAO, selecaoDe(ps5('x', 1)))).toEqual({secao: 'games', sub: 'consoles', item: 'console-ps5'});
   });
 });
+
+describe('destaques seguem o item escolhido', () => {
+  const ctl = (id: string, item: string) => ({id, nome: id, secao: 'games', sub: 'acessorios', item, original: true, modelo: 'X', precoNum: 300}) as Produto;
+  it('Controles de PS5 não mostra controle de Xbox; "Todos os acessórios" mostra os dois', () => {
+    const xbox = ctl('xbox', 'controle-xbox'), ps5 = ctl('ps5', 'controle-ps5');
+    expect([xbox, ps5].filter(n => noEscopo(n, {secao: 'games', sub: 'acessorios', item: 'controle-ps5'})).map(n => n.id)).toEqual(['ps5']);
+    expect([xbox, ps5].filter(n => noEscopo(n, {secao: 'games', sub: 'acessorios', item: ''}))).toHaveLength(2);
+  });
+});

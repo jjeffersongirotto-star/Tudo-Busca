@@ -6,7 +6,7 @@ import { C, RAIO_P } from './tema';
 import { useApp } from './estado';
 import { noEscopo, selecaoDe, DESTAQUE } from '@/logica/destaques';
 import { precoComCupom } from '@/logica/cupons';
-import { secaoAtual, subAtual } from '@/logica/secoes';
+import { secaoAtual, subAtual, itemAtual } from '@/logica/secoes';
 import { reais } from '@/logica/formato';
 
 export function Destaques({ margem, aoSelecionar }: { margem: number; aoSelecionar: (id: string) => void }) {
@@ -17,8 +17,8 @@ export function Destaques({ margem, aoSelecionar }: { margem: number; aoSelecion
   if (!todos.length) return null;
   const lista = todos.slice(0, grade ? DESTAQUE.quantosGrade : DESTAQUE.quantos);
   const onde = !escolheu ? 'de tudo' : sel.secao === 'computadores'
-    ? (sel.sub === 'acessorios' ? 'em peças e acessórios' : 'em computadores')
-    : `em ${secaoAtual(sel).nome} › ${subAtual(sel).nome}`;
+    ? (sel.sub === 'acessorios' ? `em peças${itemAtual(sel) ? ` › ${itemAtual(sel)!.nome}` : ' e acessórios'}` : 'em computadores')
+    : `em ${secaoAtual(sel).nome} › ${subAtual(sel).nome}${itemAtual(sel) ? ` › ${itemAtual(sel)!.nome}` : ''}`;
   // grade: 2 colunas no celular, mais em telas largas (cards de ~230 px)
   const util = width - 2 * margem - 24 - 4;   // padding (12+12) e bordas da caixa
   const colunas = Math.max(2, Math.min(5, Math.floor((util + 10) / 240)));
