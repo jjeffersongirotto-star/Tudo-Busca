@@ -26,7 +26,7 @@ export const OPCOES_NUM = {
   fPeso: [['', 'Qualquer'], ['1.4', '1,4 kg'], ['1.7', '1,7 kg'], ['2', '2,0 kg'], ['2.5', '2,5 kg']],
   fPreco: [['', 'Qualquer'], ['2000', 'até R$ 2.000'], ['3000', 'até R$ 3.000'], ['4000', 'até R$ 4.000'], ['5000', 'até R$ 5.000'], ['6000', 'até R$ 6.000'], ['8000', 'até R$ 8.000'], ['10000', 'até R$ 10.000'], ['15000', 'até R$ 15.000'], ['20000', 'até R$ 20.000']],
   fDescMin: [['', 'Qualquer'], ['1', 'Com desconto'], ['5', '5% ou mais'], ['10', '10% ou mais'], ['15', '15% ou mais'], ['20', '20% ou mais'], ['30', '30% ou mais']],
-  fOrdem: [['nota', 'Melhor nota (padrão)'], ['cupom', 'Menor preço com cupom'], ['desc', 'Maior desconto'], ['asc', 'Menor preço'], ['pdesc', 'Maior preço']],
+  fOrdem: [['nota', 'Melhor nota (padrão)'], ['cupom', 'Menor preço com cupom'], ['desc', 'Maior desconto'], ['asc', 'Menor preço (sem cupom)'], ['pdesc', 'Maior preço']],
 } as const;
 
 export const ORDEM_PERFIL = ['Econômico (bateria)','Eficiência (bateria)','Eficiência (ARM)','Eficiência (Apple)','Intermediário','Desktop econômico','Desempenho','Desempenho (Apple Pro)','Desktop','Alto desempenho','Alto desempenho (Apple Max)','Desktop alto desempenho','Não informado'];
