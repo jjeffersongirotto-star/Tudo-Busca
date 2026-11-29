@@ -11,6 +11,7 @@ export const CHAVES = {
   vistos: 'buscadorDell_idsVistos',
   selecao: 'tudoBusca_selecao',
   dicaFechada: 'tb_dica_fechada',
+  naoFuncionou: 'tb_cupons_nao_funcionaram',
 } as const;
 
 /** Promessa com tempo limite: no Android, ler um item muito grande do AsyncStorage pode nunca responder (o app ficava em
@@ -52,5 +53,7 @@ export const lerVistos = () => lerJSON<string[]>(CHAVES.vistos);
 export const guardarVistos = (ids: string[]) => gravarJSON(CHAVES.vistos, ids);
 export const lerSelecao = async (): Promise<Selecao> => ({...SELECAO_PADRAO, ...(await lerJSON<Selecao>(CHAVES.selecao) || {})});
 export const guardarSelecao = (s: Selecao) => gravarJSON(CHAVES.selecao, s);
+export const lerNaoFuncionou = async () => new Set(await lerJSON<string[]>(CHAVES.naoFuncionou) || []);
+export const guardarNaoFuncionou = (s: Set<string>) => gravarJSON(CHAVES.naoFuncionou, [...s]);
 export const lerTexto = async (k: string) => { try { return await comLimite(AsyncStorage.getItem(k), 4000, null); } catch { return null; } };
 export const gravarTexto = async (k: string, v: string) => { try { await comLimite(AsyncStorage.setItem(k, v), 4000, undefined); } catch { /* ignora */ } };

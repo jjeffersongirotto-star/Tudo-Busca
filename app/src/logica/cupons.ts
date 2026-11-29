@@ -306,10 +306,22 @@ export function cuponsDaLoja(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   if (!r) { r = cuponsDaLojaCalc(cupons, n); m.set(k, r); }
   return r;
 }
+/** 👎 "Não funcionou": cupons que a pessoa testou no carrinho e a loja recusou. Vale para o mesmo código, na mesma loja,
+ *  para o mesmo tipo de produto (HYPERX15 recusado num controle de PS5 da KaBuM! some dos outros controles de PS5 da KaBuM!). */
+let NAO_FUNCIONOU: ReadonlySet<string> = new Set();
+const tipoDoProduto = (n: Produto) => n.item || secaoDe(n);
+export const chaveNaoFuncionou = (codigo: string, n: Produto) => `${lojaCupomDe(n)}|${codigo.toUpperCase()}|${tipoDoProduto(n)}`;
+/** Troca a lista (o app passa a lista guardada no aparelho; depois cria um novo array de cupons para refazer os preços). */
+export function definirNaoFuncionou(s: ReadonlySet<string>) { NAO_FUNCIONOU = s; }
+/** Códigos marcados como "não funcionou" para este produto (para mostrar "desfazer"). */
+export function naoFuncionaramPara(n: Produto): string[] {
+  const ini = `${lojaCupomDe(n)}|`, fim = `|${tipoDoProduto(n)}`;
+  return [...NAO_FUNCIONOU].filter(k => k.startsWith(ini) && k.endsWith(fim)).map(k => k.slice(ini.length, k.length - fim.length));
+}
 function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   const loja = lojaCupomDe(n);
   const ordemAval = (a: Avaliacao) => a.atinge === false ? 2 : a.estimado != null ? 0 : 1;
-  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja)
+  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja && !(NAO_FUNCIONOU.size && NAO_FUNCIONOU.has(chaveNaoFuncionou(c.codigo || c.id, n))))
     .map(c => ({c, e: escopoCupom(c, n)})).filter(x => PESO_ESCOPO[x.e.tipo])
     .map(x => {
       const min = minimoCupom(x.c);
@@ -337,17 +349,19 @@ export interface PrecoComCupom {
   /** outros cupons de seleção que também podem valer (até 2) */
   talvezOutros: Talvez[];
 }
-export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean; /** desconto alto sem prova de que vale (ver ALTO_DESCONTO) */ alerta?: boolean};
+export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean; /** desconto alto com motivo para desconfiar (ver irregularidadeAlto) */ alerta?: boolean};
 /** Acima disso (fração do preço) o cupom precisa de prova de que vale para o item. */
 export const ALTO_DESCONTO = 0.15;
-const SITE_TODO = /todo\s+o\s+site|site\s+todo|toda\s+(?:a\s+)?loja|loja\s+toda|qualquer\s+(?:produto|compra|item)|todos\s+os\s+produtos|em\s+tudo\b|sem\s+exce[çc]/i;
-function provaDescontoAlto(x: CupomDoProduto): boolean {
+// cupom só para alguns minutos/horário ("vale só por 30 minutos, das 12h às 12h30") ou relâmpago
+const POUCO_TEMPO = /(?:vale|v[aá]lid[oa])\s+(?:s[oó]\s+|apenas\s+)?(?:por|durante)\s+\d+\s*min|das\s+\d{1,2}\s*h(?:\d{2})?\s*(?:[àa]s?|at[eé])\s+\d{1,2}\s*h|rel[aâ]mpago/i;
+/** Desconto alto (> 15%) continua valendo, a não ser que o texto mostre um motivo para ser improvável neste produto. */
+export function irregularidadeAlto(x: CupomDoProduto): string {
+  const t = semExclusoes(TEXTO_CUPOM(x.c)).toLowerCase();
   // "monitores selecionados", "produtos específicos": mesmo citando o tipo do item, só vale para parte deles
-  if (SELECAO.test(semExclusoes(TEXTO_CUPOM(x.c)).toLowerCase())) return false;
-  if (x.e.tipo === 'item') return true;
-  // "R$ 16 OFF acima de R$ 89" (AliExpress, Shopee): a regra está dita e o item atinge o mínimo
-  if (x.a.d?.tipo === 'R$' && x.a.min != null && x.a.atinge === true) return true;
-  return SITE_TODO.test(semExclusoes(TEXTO_CUPOM(x.c))) && !(x.a.d?.tipo === 'R$' && x.a.min == null);
+  if (SELECAO.test(t)) return 'o cupom é só para itens selecionados ou específicos';
+  if (x.a.d?.tipo === 'R$' && x.a.min == null) return 'o cupom não informa a compra mínima';
+  if (POUCO_TEMPO.test(t)) return 'o cupom vale só por pouco tempo ou num horário';
+  return '';
 }
 /** Preço final que o usuário paga: aplica cada cupom da loja que vale para o item (categoria, modelo e compra mínima). */
 const cachePreco = new WeakMap<Cupom[], Map<string, PrecoComCupom>>();
@@ -364,13 +378,13 @@ function precoComCupomCalc(cupons: Cupom[], n: Produto): PrecoComCupom {
   const l = cuponsDaLoja(cupons, n);
   const ok = l.filter(x => x.e.tipo !== 'selecao' && x.a.estimado != null && x.a.estimado < preco)
     .sort((a, b) => a.a.estimado! - b.a.estimado! || (a.a.condicoes?.length || 0) - (b.a.condicoes?.length || 0));
-  // desconto alto (> 15% do preço) só é "vale" com prova: o cupom é do tipo do item, ou diz que vale para o site todo.
-  // Desconto em R$ alto sem compra mínima informada também não: quase sempre tem mínimo ou é para outros produtos.
-  // Os outros vão para "teste no carrinho" (ex.: R$ 100 OFF num controle de R$ 320 vindo de um cupom genérico).
+  // desconto alto (> 15% do preço) continua valendo, salvo se o texto mostrar irregularidade (itens selecionados,
+  // R$ sem compra mínima, só por minutos/horário): aí vai para "teste no carrinho" com o motivo.
   const altos: Talvez[] = [];
   const conf = ok.filter(x => {
-    if ((preco - x.a.estimado!) / preco <= ALTO_DESCONTO || provaDescontoAlto(x)) return true;
-    altos.push({...x, e: {tipo: 'selecao', motivo: `desconto alto (${Math.round((preco - x.a.estimado!) / preco * 100)}%) e o cupom não diz que vale para este tipo de produto ou para o site todo${x.a.min == null && x.a.d?.tipo === 'R$' ? ', nem a compra mínima' : ''}: confira no carrinho`},
+    const pct = (preco - x.a.estimado!) / preco, irr = pct > ALTO_DESCONTO ? irregularidadeAlto(x) : '';
+    if (!irr) return true;
+    altos.push({...x, e: {tipo: 'selecao', motivo: `desconto alto (${Math.round(pct * 100)}%) e ${irr}: confira no carrinho`},
       estimado: x.a.estimado!, provavel: false, alerta: true});
     return false;
   });
