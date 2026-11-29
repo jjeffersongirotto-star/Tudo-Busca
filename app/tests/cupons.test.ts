@@ -131,3 +131,20 @@ describe('cupom de seleção com desconto grande', () => {
     expect(r.talvezOutros.map(x => x.c.codigo)).toEqual(['JOGUIN']);   // NOVAFONTE: código de fonte, não vale para controle
   });
 });
+
+describe('marca no código do cupom', () => {
+  const cup = (codigo: string, descricao = 'Compre com cupom exclusivo e ganhe 15% OFF', regras = 'Clique no link para conhecer os produtos participantes.') =>
+    ({id: codigo, codigo, loja: 'KaBuM!', descricao, regras, ativo: true}) as unknown as Cupom;
+  const controle = {id: 'c', loja: 'KaBuM!', secao: 'games', sub: 'acessorios', item: 'controle-ps5', precoNum: 387, nome: 'Controle Sony DualSense PS5'} as Produto;
+  const headset = {id: 'h', loja: 'KaBuM!', secao: 'pecas', sub: 'acessorios', item: 'pc-headset', precoNum: 299, nome: 'Headset Gamer HyperX Cloud Stinger 2'} as Produto;
+  it('HYPERX15 não vale para controle de PS5, mas vale para headset HyperX', () => {
+    expect(escopoCupom(cup('HYPERX15'), controle).tipo).toBe('outro');
+    expect(escopoCupom(cup('HYPERX15'), headset).tipo).not.toBe('outro');
+  });
+  it('marca curta só no começo (FULLGIFT não é LG); LENOVO na loja Lenovo vale', () => {
+    expect(escopoCupom(cup('FULLGIFT'), controle).tipo).not.toBe('outro');
+    expect(escopoCupom(cup('LG100'), controle).tipo).toBe('outro');
+    const nb = {id: 'n', loja: 'Lenovo', secao: 'computadores', precoNum: 3000, nome: 'Notebook IdeaPad Slim 3'} as Produto;
+    expect(escopoCupom({...cup('LENOVO55', 'R$ 55 OFF em notebooks Lenovo'), loja: 'Lenovo'} as Cupom, nb).tipo).not.toBe('outro');
+  });
+});

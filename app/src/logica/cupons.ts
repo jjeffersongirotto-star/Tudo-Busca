@@ -130,7 +130,7 @@ function condicoesCupomCalc(c: Cupom): string[] {
 }
 
 const TIPO_PRODUTO = /\b(?:microfones?|mouses?|teclados?|cadeiras?|monitor(?:es)?|webcams?|mesas?|placas?\s+de\s+v[ií]deo|placas?-m[aã]e|processador(?:es)?|mem[oó]rias?|ssds?|impressoras?|roteador(?:es)?|smart\s?tvs?|notebooks?|caixas?\s+de\s+som|soundbars?)\b/;
-export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: string; loja?: string; vendedor?: string}): Escopo {
+export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: string; loja?: string; vendedor?: string; marca?: string}): Escopo {
   const sec = secaoDe(n), bruto = TEXTO_CUPOM(c);
   const base = porCupom<Map<string, Escopo>>('escopo', c, () => new Map());
   const chave = `${sec}|${n.item || ''}`;
@@ -139,7 +139,36 @@ export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: 
   if (r0.tipo === 'fora') return r0;
   const outro = citaOutroModelo(bruto, n.nome, n.nome ? lojaCupomDe(n as Produto) : '');
   if (outro) return {tipo: 'outro', motivo: `cupom de outra marca ou modelo (${outro})`};
+  const marca = n.nome ? porCupom('marcaCodigo', c, () => marcaDoCodigo(c.codigo || '')) : '';
+  if (marca && !mesmaMarca(marca, `${n.nome} ${n.marca || ''} ${lojaCupomDe(n as Produto)} ${n.loja || ''}`))
+    return {tipo: 'outro', motivo: `cupom de outra marca (${marca})`};
   return r0;
+}
+
+/** Marca citada no CÓDIGO do cupom (HYPERX15, JBL30, TCL100, BLACKACER12…): o texto muitas vezes não diz ("15% em produtos participantes"). */
+const MARCAS_CODIGO = ['hyperx', 'logitech', 'razer', 'redragon', 'corsair', 'samsung', 'philco', 'jbl', 'asus', 'acer', 'lenovo', 'dell', 'alienware',
+  'husky', 'kingston', 'sandisk', 'xiaomi', 'motorola', 'apple', 'iphone', 'intel', 'nvidia', 'gigabyte', 'epson', 'brother', 'electrolux', 'midea',
+  'britania', 'mondial', 'elgin', 'positivo', 'multilaser', 'sony', 'nintendo', 'xbox', 'playstation', 'dualsense', 'seagate', 'crucial', 'adata',
+  'galax', 'zotac', 'hisense', 'philips', 'fortrek', 'havit', 'machenike', 'steelseries', 'astro', 'oppo', 'realme', 'huawei', 'garmin', 'canon'];
+// marcas curtas só no começo do código seguidas de número ou de poucas letras (evita "FULLGIFT" virar LG)
+const MARCAS_CURTAS = /^(lg|hp|tcl|aoc|amd|msi|wd)(?=\d|$)/i;
+export function marcaDoCodigo(codigo: string): string {
+  const c = codigo.toLowerCase();
+  const longa = MARCAS_CODIGO.find(m => c.includes(m));
+  if (longa) return longa === 'iphone' ? 'apple' : longa;
+  const m = c.match(MARCAS_CURTAS);
+  return m ? m[1] : '';
+}
+const APELIDOS_MARCA: Record<string, RegExp> = {
+  apple: /apple|iphone|ipad|macbook|airpods/i, dell: /dell|alienware|inspiron|latitude|vostro/i, alienware: /alienware|dell/i,
+  playstation: /playstation|\bps\s?[2345]\b|dual\s?sense|sony/i, dualsense: /dual\s?sense|playstation|ps\s?5/i, sony: /sony|playstation|dual\s?sense|bravia/i,
+  xbox: /xbox|microsoft/i, nintendo: /nintendo|switch|joy-?con/i, wd: /\bwd\b|western\s+digital/i, hp: /\bhp\b|victus|omen/i, lg: /\blg\b/i,
+};
+const regMarca = new Map<string, RegExp>();
+function mesmaMarca(marca: string, texto: string): boolean {
+  let r = APELIDOS_MARCA[marca] || regMarca.get(marca);
+  if (!r) regMarca.set(marca, r = new RegExp(marca, 'i'));
+  return r.test(texto);
 }
 
 /** Escopo pelo que não depende do nome do produto (seção, item, texto e código do cupom). */
