@@ -29,8 +29,10 @@ _ACESSORIO = re.compile(
 _PECA = re.compile(r'reparo|reposi[cç][aã]o|substitui[cç][aã]o|pe[cç]a\s+de|m[oó]dulo\s+(?:stick|anal)|cabo\s+flex|capas?\s+(?:de|para)\s+(?:joystick|anal|stick|polegar)'
                    r'|grips?\s+para\s+(?:thumb|anal|joystick)|thumbstick\s+caps|kit\s+de\s+bot|placa\s+(?:m[aã]e|de\s+circuito)|carca[cç]a|faceplate|'
                    r'\bshell\b|charger|charging|\bpara\s+(?:o\s+|a\s+)?(?:controle\s+)?dual\s?sense\b|skin\s+(?:para|de)|adesivo|pel[ií]cula|suporte\s+(?:de\s+)?(?:parede|mesa|controle)|carregador\s+(?:duplo|para)|'
-                   r'base\s+(?:de\s+)?carregamento\s+(?:dupla|para)|esta[cç][aã]o\s+de\s+carga|\bsem\s+controle\b|apenas\s+(?:a\s+)?(?:capa|caixa)', re.I)
-_ANTES = re.compile(r'\b(?:fita|grip|capa|capinha|case|skin|adesivo|pel[ií]cula|suporte|carregador|base|dock|cabo|bateria|bot[oõ]es|bot[aã]o|tampa|'
+                   r'base\s+(?:de\s+)?carregamento\s+(?:dupla|para)|esta[cç][aã]o\s+de\s+carga|\bsem\s+controle\b|apenas\s+(?:a\s+)?(?:capa|caixa)|'
+                   # kits de acessórios ("Kit Proteção Controle 11 em 1 … Case Cabo Estojo"): o controle não vem junto
+                   r'kit\s+(?:de\s+)?(?:prote[cç][aã]o|acess[oó]rios?|viagem|transporte|limpeza)|\b\d{1,2}\s*em\s*1\b(?=.*\b(?:case|estojo|capa|cabo|grips?|pel[ií]cula|protetor|bolsa)\b)', re.I)
+_ANTES = re.compile(r'\b(?:fita|grip|capa|capinha|case|skin|adesivo|pel[ií]cula|suporte|carregador|base|dock|cabos?|bateria|taco|vara|espada|volante|raquete|pistola|gun|mouse|teclado|bot[oõ]es|bot[aã]o|tampa|'
                     r'm[oó]dulo|placa|gatilho|protetor|bolsa|estojo|organizador|adaptador|receptor|kit\s+de|pe[cç]as?|thumb|anal[oó]gico|'
                     r'ventilador|cooler|fone|headset|faceplate|shell|carca[cç]a|alça|al[cç]a|chaveiro|tapete|mousepad|lumin[aá]ria|caneca|camiseta)\b', re.I)
 _SO_OUTRO = re.compile(r'dualshock|xbox|switch|nintendo', re.I)
