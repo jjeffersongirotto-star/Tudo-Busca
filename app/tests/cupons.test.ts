@@ -88,7 +88,7 @@ describe('preço com cupom', () => {
     expect(r.talvez!.c.codigo).toBe('CONTROLE10');
     expect(r.talvez!.provavel).toBe(true);
     expect(r.talvez!.estimado).toBeCloseTo(333.9, 1);
-    expect(r.talvezOutros.map(x => x.c.codigo)).toEqual(['ENDGAME40']);
+    expect(r.talvezOutros.map(x => x.c.codigo)).toEqual([]);   // ENDGAME40: nada liga ao controle → não aparece no card
   });
 });
 
@@ -127,11 +127,11 @@ describe('cupons de peças de computador', () => {
 describe('cupom de seleção com desconto grande', () => {
   const ds = {id: 'x', loja: 'KaBuM!', secao: 'games', sub: 'acessorios', item: 'controle-ps5', precoNum: 371.07, nome: 'Controle Sem Fio Sony DualSense PS5'} as Produto;
   const cup = (codigo: string, descricao: string, regras = '') => ({id: codigo, codigo, loja: 'KaBuM!', descricao, regras, ativo: true}) as unknown as Cupom;
-  it('JOGUIN (45% "produtos específicos") não vira o preço "se valer"; fica para testar', () => {
+  it('JOGUIN (45% "produtos específicos") e NOVAFONTE não aparecem no card de controle', () => {
     const r = precoComCupom([cup('JOGUIN', 'Cupom KaBuM! libera 45% de desconto agora', 'Promoção aplicada a produtos específicos.'),
       cup('NOVAFONTE', 'Garanta descontos no site com 15% aplicando cupom KaBuM!', 'Oferta válida para itens selecionados')], ds);
     expect(r.talvez).toBeNull();
-    expect(r.talvezOutros.map(x => x.c.codigo)).toEqual(['JOGUIN']);   // NOVAFONTE: código de fonte, não vale para controle
+    expect(r.talvezOutros).toEqual([]);
   });
 });
 
@@ -205,5 +205,20 @@ describe('👎 não funcionou', () => {
     expect(naoFuncionaramPara(b)).toEqual(['DEZ10']);
     definirNaoFuncionou(new Set());
     expect(precoComCupom([...cs], a).melhor?.c.codigo).toBe('DEZ10');
+  });
+});
+
+describe('controle de PS5 na KaBuM! (cupons reais de 29/11)', () => {
+  it('nenhum cupom de outro produto/campanha aparece no card', () => {
+    const n = {id: 'z', loja: 'KaBuM!', secao: 'games', sub: 'acessorios', item: 'controle-ps5', precoNum: 371.07, nome: 'Controle Sem Fio Sony DualSense, PlayStation 5, Bluetooth, Midnight Black - CFI-ZCT2W'} as Produto;
+    const k = (codigo: string, descricao: string, regras: string) => ({id: codigo, codigo, loja: 'KaBuM!', descricao, regras, ativo: true}) as Cupom;
+    const pc = precoComCupom([
+      k('BLACKXPG15OFF', 'Pague 15% a menos com cupom KaBuM!', 'Garanta economia com 15% OFF em produtos de tecnologia participantes.'),
+      k('JOGUIN', 'Cupom KaBuM! libera 45% de desconto agora', 'Promoção aplicada a produtos específicos. Acesse o link e confira!'),
+      k('ENDGAME40', 'Pague 40% a menos com cupom KaBuM!', 'Tecnologia com desconto especial, aproveite antes que acabe.'),
+      k('DRAMOFF11', 'Cupom KaBuM! libera 11% de desconto agora', 'Ganhe 11% de desconto no produto participante indicado no link.'),
+      k('TV200', 'Smart TV TCL 65', 'R$200 OFF em TVs selecionadas. Cupons limitados.'),
+    ], n);
+    expect([pc.melhor, pc.talvez, pc.talvezOutros.length]).toEqual([null, null, 0]);
   });
 });

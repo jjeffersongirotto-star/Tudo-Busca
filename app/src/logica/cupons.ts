@@ -121,7 +121,7 @@ export interface Escopo { tipo: TipoEscopo; motivo?: string }
 /** Escopo do cupom para um produto (ou só {secao, item}, na coluna de cupons):
  *  item → cita o próprio item · geral → não cita produto/categoria/marca · selecao → "itens selecionados" (confira)
  *  outro → cita outra categoria, produto ou marca · fora → as regras restringem a outra categoria. */
-const MARCAS_CUPOM = /\b(alienware|lenovo|ideapad|legion|\bloq\b|asus|vivobook|zenbook|\brog\b|acer|nitro|predator|aspire|samsung|galaxy|dell|inspiron|latitude|\bhp\b|victus|omen|apple|macbook|positivo|vaio|\bmsi\b|avell|multilaser|sony|xbox|nintendo|gigabyte|husky|redragon|iphone|ipad|motorola|moto\s?g\d*|xiaomi|redmi|poco)\b/g;
+const MARCAS_CUPOM = /\b(alienware|lenovo|ideapad|legion|\bloq\b|asus|vivobook|zenbook|\brog\b|acer|nitro|predator|aspire|samsung|galaxy|dell|inspiron|latitude|\bhp\b|victus|omen|apple|macbook|positivo|vaio|\bmsi\b|avell|multilaser|sony|xbox|nintendo|gigabyte|husky|redragon|iphone|ipad|motorola|moto\s?g\d*|xiaomi|redmi|poco|tcl|\blg\b|philco|hisense|philips|\baoc\b|brit[aâ]nia|toshiba|jbl|hyperx|logitech|razer|corsair|\bxpg\b|adata|kingston|attack\s?shark|pcyes|epson|brother)\b/g;
 /** Cupom que cita uma marca/linha ou um código de modelo que o produto não tem (ex.: "citado para Notebook Alienware 15
  *  DA15-C5210H-A30" não vale para um Lenovo). Só quando conhecemos o nome do produto. */
 const cacheMarcas = new Map<string, {marcasTexto: string[]; codigos: string[]}>();
@@ -179,7 +179,7 @@ export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: 
 const MARCAS_CODIGO = ['hyperx', 'logitech', 'razer', 'redragon', 'corsair', 'samsung', 'philco', 'jbl', 'asus', 'acer', 'lenovo', 'dell', 'alienware',
   'husky', 'kingston', 'sandisk', 'xiaomi', 'motorola', 'apple', 'iphone', 'intel', 'nvidia', 'gigabyte', 'epson', 'brother', 'electrolux', 'midea',
   'britania', 'mondial', 'elgin', 'positivo', 'multilaser', 'sony', 'nintendo', 'xbox', 'playstation', 'dualsense', 'seagate', 'crucial', 'adata',
-  'galax', 'zotac', 'attackshark', 'hisense', 'philips', 'fortrek', 'havit', 'machenike', 'steelseries', 'astro', 'oppo', 'realme', 'huawei', 'garmin', 'canon'];
+  'galax', 'zotac', 'attackshark', 'xpg', 'pcyes', 'alien', 'loq', 'hisense', 'philips', 'fortrek', 'havit', 'machenike', 'steelseries', 'astro', 'oppo', 'realme', 'huawei', 'garmin', 'canon'];
 // marcas curtas só no começo do código seguidas de número ou de poucas letras (evita "FULLGIFT" virar LG)
 const MARCAS_CURTAS = /^(lg|hp|tcl|aoc|amd|msi|wd)(?=\d|$)/i;
 export function marcaDoCodigo(codigo: string): string {
@@ -192,7 +192,7 @@ export function marcaDoCodigo(codigo: string): string {
 const APELIDOS_MARCA: Record<string, RegExp> = {
   apple: /apple|iphone|ipad|macbook|airpods/i, dell: /dell|alienware|inspiron|latitude|vostro/i, alienware: /alienware|dell/i,
   playstation: /playstation|\bps\s?[2345]\b|dual\s?sense|sony/i, dualsense: /dual\s?sense|playstation|ps\s?5/i, sony: /sony|playstation|dual\s?sense|bravia/i,
-  xbox: /xbox|microsoft/i, nintendo: /nintendo|switch|joy-?con/i, wd: /\bwd\b|western\s+digital/i, hp: /\bhp\b|victus|omen/i, attackshark: /attack\s?shark/i, lg: /\blg\b/i,
+  xbox: /xbox|microsoft/i, nintendo: /nintendo|switch|joy-?con/i, wd: /\bwd\b|western\s+digital/i, hp: /\bhp\b|victus|omen/i, attackshark: /attack\s?shark/i, xpg: /\bxpg\b|adata/i, alien: /alienware|dell/i, loq: /\bloq\b/i, lg: /\blg\b/i,
 };
 const regMarca = new Map<string, RegExp>();
 function mesmaMarca(marca: string, texto: string): boolean {
@@ -349,6 +349,15 @@ export interface PrecoComCupom {
   /** outros cupons de seleção que também podem valer (até 2) */
   talvezOutros: Talvez[];
 }
+/** O cupom de seleção cita este produto: o código cita o tipo (CONTROLE10, DUALSENSE15) ou o texto cita o item
+ *  ("controles DualSense selecionados", "notebooks selecionados" para notebook). */
+function citaOProduto(c: Cupom, n: Produto): boolean {
+  const it = itemCfg(n);
+  if (it) return !!(it.cupom?.test(c.codigo || '') || (it.cupomItem || it.cupom)?.test(semExclusoes(TEXTO_CUPOM(c))));
+  // "mochilas para notebook", "suporte para PC": é acessório, não cita o computador
+  const t = semExclusoes(TEXTO_CUPOM(c)).replace(/(?:para|p\/|de)\s+(?:notebooks?|computador\w*|pcs?|desktops?)\b/gi, ' ');
+  return secaoDe(n) === 'computadores' && /notebooks?|computador(?:es)?|pcs?|desktops?|all[\s-]?in[\s-]?one|\bnb\d|^note/i.test(t + ' ' + (c.codigo || ''));
+}
 export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean; /** desconto alto com motivo para desconfiar (ver irregularidadeAlto) */ alerta?: boolean};
 /** Acima disso (fração do preço) o cupom precisa de prova de que vale para o item. */
 export const ALTO_DESCONTO = 0.15;
@@ -393,7 +402,10 @@ function precoComCupomCalc(cupons: Cupom[], n: Produto): PrecoComCupom {
   const ref = melhor ? melhor.a.estimado! : preco;
   const it = itemCfg(n);
   const lista = [...l.filter(x => x.e.tipo === 'selecao' && x.a.atinge !== false)
-    .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: !!(it?.cupom && it.cupom.test(x.c.codigo || ''))})), ...altos]
+    .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: citaOProduto(x.c, n)}))
+    // cupom de "itens selecionados" sem nada que ligue ao produto (KaBuM!: quase todo cupom é de UM produto ou campanha do link)
+    // não aparece no card: na prática nunca vale. Continua na coluna de cupons da loja.
+    .filter(x => x.provavel), ...altos]
     .filter((x): x is Talvez => x.estimado != null && x.estimado < ref - 0.5)
     .sort((a, b) => (+b.provavel - +a.provavel) || a.estimado - b.estimado);
   // no quadro "Com cupom (se valer)" só entra cupom de seleção plausível: o código cita o tipo do produto, ou o desconto
