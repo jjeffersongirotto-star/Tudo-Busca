@@ -6,6 +6,7 @@ Campos gravados no cupom:
   linkDestino   URL final (sem parâmetros de rastreio)
   linkTipo      'produtos' (lista de produtos), 'site' (página inicial/loja toda) ou 'desconhecido'
   produtosLink  códigos dos produtos da página (só quando linkTipo == 'produtos')
+  linkParcial   a campanha tem mais produtos do que os lidos (fora da lista não quer dizer que não vale)
   linkVisto     data (AAAA-MM-DD) em que o link foi conferido; refeito uma vez por dia
 """
 import asyncio
@@ -19,7 +20,9 @@ log = logging.getLogger('coleta')
 
 LOJAS_COM_LINK = {'KaBuM!': 'kabum.com.br'}
 MAX_POR_COLETA = 45       # links conferidos por coleta (os outros ficam para a próxima)
-MAX_PRODUTOS = 250
+MAX_PRODUTOS = 400
+MAX_PAGINAS = 6
+VERSAO = 2               # muda quando a leitura melhora: os links já conferidos são refeitos
 _PRODUTO = re.compile(r'/produto/(\d+)')
 
 
@@ -78,19 +81,38 @@ async def _resolver(http, c, dominio):
         return {**out, 'linkTipo': 'produtos', 'produtosLink': [m.group(1)]}
     if caminho in ('', '/cupons', '/cupom'):
         return {**out, 'linkTipo': 'site'}
-    nd = next_data(html or '')
-    cods = _codigos(nd) if nd else []
-    if not cods:   # página sem produtos no JSON: códigos nos links da página
-        cods = list(dict.fromkeys(re.findall(r'/produto/(\d+)', html or '')))
+    cods = _da_pagina(html)
     if not cods:
         return {**out, 'linkTipo': 'desconhecido'}
-    return {**out, 'linkTipo': 'produtos', 'produtosLink': cods[:MAX_PRODUTOS]}
+    # campanha com mais de uma página (a 1ª traz 60 produtos): lê as seguintes até acabar
+    parcial = False
+    if len(cods) >= 40:
+        base = _limpa(final)
+        for pg in range(2, MAX_PAGINAS + 1):
+            _, h = await _abrir(http, f'{base}?page_number={pg}&page_size=60')
+            novos = [c for c in _da_pagina(h or '') if c not in cods]
+            if h is None or not novos:
+                break
+            cods += novos
+            if len(cods) >= MAX_PRODUTOS:
+                break
+        else:
+            parcial = True
+        parcial = parcial or len(cods) >= MAX_PRODUTOS
+    r = {**out, 'linkTipo': 'produtos', 'produtosLink': cods[:MAX_PRODUTOS]}
+    return {**r, 'linkParcial': True} if parcial else r
+
+
+def _da_pagina(html):
+    nd = next_data(html or '')
+    cods = _codigos(nd) if nd else []
+    return cods or list(dict.fromkeys(re.findall(r'/produto/(\d+)', html or '')))   # sem JSON: códigos nos links
 
 
 async def vincular(http, cupons, hoje_iso):
     """Confere os links dos cupons ativos (uma vez por dia por cupom). Altera os cupons; devolve um resumo."""
     fila = [c for c in cupons if c.get('ativo') is not False and c.get('link') and c.get('loja') in LOJAS_COM_LINK
-            and c.get('linkVisto') != hoje_iso]
+            and (c.get('linkVisto') != hoje_iso or c.get('linkV') != VERSAO)]
     fila.sort(key=lambda c: c.get('linkVisto') or '')   # nunca conferidos primeiro
     fila = fila[:MAX_POR_COLETA]
     res = await asyncio.gather(*(_resolver(http, c, LOJAS_COM_LINK[c['loja']]) for c in fila))
@@ -98,10 +120,11 @@ async def vincular(http, cupons, hoje_iso):
     for c, r in zip(fila, res):
         if r is None:
             continue
-        for k in ('linkDestino', 'linkTipo', 'produtosLink'):
+        for k in ('linkDestino', 'linkTipo', 'produtosLink', 'linkParcial'):
             c.pop(k, None)
         c.update(r)
         c['linkVisto'] = hoje_iso
+        c['linkV'] = VERSAO
         resumo[r['linkTipo']] = resumo.get(r['linkTipo'], 0) + 1
         log.info('link do cupom %s %s → %s (%s, %d produtos)', c['loja'], c.get('codigo'), r['linkDestino'][:90], r['linkTipo'],
                  len(r.get('produtosLink') or []))
