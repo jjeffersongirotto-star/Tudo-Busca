@@ -238,6 +238,26 @@ function FiltrosG({ colunas, base, tv }: { colunas: number; base: Produto[]; tv:
   );
 }
 
+/** Atalho de ordem acima da lista: pelo preço com cupom ou pelo preço da loja (sem cupom), do mais barato ao mais caro. */
+function OrdemRapida({ pc, tv }: { pc: boolean; tv: boolean }) {
+  const {filtros, setFiltros, filtrosG, setFiltrosG} = useApp();
+  const atual = pc ? filtros.fOrdem : ordemG(filtrosG, tv);
+  const mudar = (v: 'cupom' | 'asc') => pc ? setFiltros({fOrdem: v}) : tv ? setFiltrosG({gOrdemTV: v}) : setFiltrosG({gOrdem: v});
+  const chip = (v: 'cupom' | 'asc', rotulo: string) => (
+    <Pressable key={v} onPress={() => mudar(v)} accessibilityRole="button" accessibilityState={{selected: atual === v}} testID={`ordem-${v}`}
+      style={({pressed}) => [st.chipOrdem, atual === v && st.chipOrdemOn, pressed && {opacity: 0.75}]}>
+      <T peso={atual === v ? 'extra' : 'negrito'} style={{fontSize: 12.5, color: atual === v ? '#fff' : C.sub}}>{rotulo}</T>
+    </Pressable>
+  );
+  return (
+    <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: 10}} testID="ordemRapida">
+      <T style={{fontSize: 12.5, color: C.fraco}}>Do mais barato:</T>
+      {chip('cupom', '💰 com cupom')}
+      {chip('asc', '🏷️ sem cupom (preço da loja)')}
+    </View>
+  );
+}
+
 export function ColunaLista({ largura, aoSelecionar }: { largura: number; aoSelecionar: (id: string) => void }) {
   const app = useApp();
   const {sel, pcs, jogos, notas, ofertas, prodSel, favs, expandidos, selecionadoId, novos, limite, setLimite, filtros, filtrosG, dados, alternarFav, alternarExp} = app;
@@ -290,6 +310,7 @@ export function ColunaLista({ largura, aoSelecionar }: { largura: number; aoSele
       {pc ? <Recolhivel titulo="ℹ️ Como a nota é calculada" style={st.regras}><RegrasPC pcs={pcs} notas={notas} /></Recolhivel>
         : ehSubTV ? <Recolhivel titulo="ℹ️ Como a nota das TVs é calculada" style={st.regras}><RegrasTV /></Recolhivel>
         : !sb.emBreve ? <Recolhivel titulo="ℹ️ Sobre os preços" style={st.regras}><SobreG /></Recolhivel> : null}
+      {!sb.emBreve ? <OrdemRapida pc={pc} tv={ehSubTV} /> : null}
       <View style={{padding: 12, flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6}} testID="listaNotes">
         {sb.emBreve ? <T style={st.vazio}>{sb.icone} {sb.nome} — em breve. A estrutura do card já está pronta; falta escolher quais produtos buscar.</T>
           : !itens.length ? <T style={st.vazio}>{pc ? 'Nenhum computador com esses filtros. Clique em "Limpar filtros".'
@@ -313,6 +334,8 @@ export function ColunaLista({ largura, aoSelecionar }: { largura: number; aoSele
 
 const st = StyleSheet.create({
   vocePaga: {marginTop: 8, borderWidth: 1, borderColor: 'rgba(34,197,94,0.35)', backgroundColor: 'rgba(34,197,94,0.08)', borderRadius: 10, paddingVertical: 7, paddingHorizontal: 10, gap: 2},
+  chipOrdem: {borderWidth: 1, borderColor: C.borda, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12},
+  chipOrdemOn: {borderColor: 'rgba(139,92,246,0.8)', backgroundColor: 'rgba(139,92,246,0.25)'},
   btnNaoFunc: {alignSelf: 'flex-start', borderWidth: 1, borderColor: 'rgba(248,113,113,0.45)', backgroundColor: 'rgba(248,113,113,0.10)', borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, marginTop: 2},
   codigoMini: {fontFamily: F.mono, fontSize: 12.5, color: '#a5f3fc'},
   h2: {paddingVertical: 15, paddingHorizontal: 18, borderBottomWidth: 1, borderColor: C.borda},

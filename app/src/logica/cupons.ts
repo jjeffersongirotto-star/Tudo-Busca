@@ -154,6 +154,7 @@ function condicoesCupomCalc(c: Cupom): string[] {
   if (/primeira\s+compra|primeiro\s+pedido|novos?\s+clientes?|nunca\s+(?:comprou|compraram)|1[ªa]\s+compra/.test(t)) out.push('só na 1ª compra na loja');
   if (/(?:exclusiv\w*|somente|apenas|s[oó])\s+(?:no|pelo|para\s+o)\s+(?:app|aplicativo)|\bno\s+app\b|pelo\s+app|baixe\s+o\s+app/.test(t)) out.push('só no app da loja');
   if (/\bpix\b/.test(t) && /(?:pagamento|pagando|pagar|via|no)\s+(?:via\s+)?pix|somente\s+pix|exclusivo\s+pix/.test(t)) out.push('só pagando no Pix');
+  if (/(?:[uú]nico\s+uso|uma\s+(?:[uú]nica\s+)?(?:vez|utiliza[cç][aã]o)|limitad[oa]\s+a\s+(?:um|1)\s+uso)\s+por\s+(?:cpf|cliente|conta|pessoa)/.test(t)) out.push('1 uso por CPF (se já usou, não vale)');
   if (/\bprime\b|assinantes?|membros?\s+(?:do\s+)?clube|\bmeli\+|clube\s+\w+/.test(t)) out.push('só para assinantes/clube');
   if (/primeira\s+compra\s+no\s+app|primeira\s+compra\s+pelo\s+app/.test(t) && !out.includes('só no app da loja')) out.push('só no app da loja');
   return out;
