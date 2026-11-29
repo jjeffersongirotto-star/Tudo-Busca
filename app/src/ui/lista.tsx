@@ -108,7 +108,7 @@ function VocePaga({ n, pc }: { n: Produto; pc?: PrecoComCupom }) {
         <>
           {m ? <T style={{color: '#a5f3fc', fontSize: 13.2}}>🔎 Pode ficar ainda mais barato: <T peso="extra" style={{color: '#fff'}}>~{reais(pc.talvez.estimado)}</T> com <T peso="extra" style={st.codigoMini}>{pc.talvez.c.codigo}</T></T>
             : <T style={{color: '#a5f3fc', fontSize: 13.2}}>🔎 Teste o cupom <T peso="extra" style={st.codigoMini}>{pc.talvez.c.codigo}</T> no carrinho ({rotuloDesconto(descontoCupom(pc.talvez.c))})</T>}
-          <T style={{color: '#7dd3fc', fontSize: 11.8}}>economia de {reais((n.precoNum || 0) - pc.talvez.estimado)} · vale só para itens selecionados{pc.talvez.provavel ? ', e o código cita este tipo de produto' : ''}</T>
+          <T style={{color: '#7dd3fc', fontSize: 11.8}}>economia de {reais((n.precoNum || 0) - pc.talvez.estimado)} · {pc.talvez.alerta ? pc.talvez.e.motivo : `vale só para itens selecionados${pc.talvez.provavel ? ', e o código cita este tipo de produto' : ''}`}</T>
           {pc.talvezOutros.length ? <T style={{color: '#7dd3fc', fontSize: 11.8}}>outros para testar: {pc.talvezOutros.map(x => `${x.c.codigo} (${rotuloDesconto(descontoCupom(x.c))} → ~${reais(x.estimado)})`).join(' · ')}</T> : null}
         </>
       ) : null}

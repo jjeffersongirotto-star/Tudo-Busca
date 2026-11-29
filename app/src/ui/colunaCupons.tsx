@@ -4,7 +4,7 @@ import { Pressable, View, StyleSheet } from 'react-native';
 import { T, Meta, Tag, Botao, Select, Check, Link, Grad, Icone, abrir } from './base';
 import { C, F, RAIO_P } from './tema';
 import { useApp } from './estado';
-import { listaCupons, lojasSemCupom, catCupom, minimoCupom, lojaDoCupom, OPCOES_CAT_CUPOM } from '@/logica/cupons';
+import { listaCupons, lojasSemCupom, catCupom, minimoCupom, vigente, lojaDoCupom, OPCOES_CAT_CUPOM } from '@/logica/cupons';
 import { reais, ni } from '@/logica/formato';
 import type { Cupom } from '@/logica/tipos';
 
@@ -23,7 +23,7 @@ function BotaoCopiar({ codigo }: { codigo: string }) {
 function CartaoCupom({ c, rotuloEscopo, novo }: { c: Cupom; rotuloEscopo: string; novo: boolean }) {
   const min = minimoCupom(c);
   return (
-    <View style={[st.cupom, c.ativo === false && {opacity: 0.55}]} testID="cupom">
+    <View style={[st.cupom, !vigente(c) && {opacity: 0.55}]} testID="cupom">
       <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
         <View style={st.codigo}><T style={st.txtCodigo} selectable testID="codigoCupom">{c.codigo || 'Sem código público'}</T></View>
         <Grad style={st.descTag}><T peso="extra" style={{color: '#fff', fontSize: 11.8}}>{ni(c.desconto)}</T></Grad>

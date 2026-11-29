@@ -60,6 +60,36 @@ function porCupom<T>(nome: string, c: Cupom, f: () => T): T {
 }
 
 export const TEXTO_CUPOM = (c: Cupom) => porCupom('texto', c, () => textoCupom(c));
+
+/** Data de validade do cupom (fim do dia), do campo "validade" ou do texto ("válido até 30/11", "até 04/12/2026").
+ *  Sem ano: o deste ano; se isso cair mais de 2 meses atrás, é do ano que vem (cupom de dezembro visto em janeiro…). */
+export function validadeCupom(c: Cupom, hoje = new Date()): Date | null {
+  return porCupom('validade', c, () => {
+    // "não confirmada… (até 06/04/2026)…": a data citada não é a validade deste cupom
+    const campo = /^\s*n[aã]o\s/i.test(c.validade || '') ? '' : c.validade || '';
+    const fontes = [campo, ...[c.descricao, c.regras, c.condicoes].map(t => (t || '').match(/v[aá]lid[oa]s?\s+at[eé]\s+(?:o\s+dia\s+)?[\d/]+/i)?.[0] || '')];
+    for (const t of fontes) {
+      // "até 17/11/2021 · até 31/12/2026": vale a data mais tarde
+      let fim: Date | null = null;
+      for (const m of t.matchAll(/(?:at[eé]\s*(?:o\s+dia\s+)?|^)(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d/])/gi)) {
+        const d = +m[1], mes = +m[2];
+        if (d < 1 || d > 31 || mes < 1 || mes > 12) continue;
+        let ano = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : hoje.getFullYear();
+        let dt = new Date(ano, mes - 1, d, 23, 59, 59);
+        if (!m[3] && hoje.getTime() - dt.getTime() > 61 * 864e5) dt = new Date(++ano, mes - 1, d, 23, 59, 59);
+        if (!fim || dt > fim) fim = dt;
+      }
+      if (fim) return fim;
+    }
+    return null;
+  });
+}
+/** Cupom que ainda vale: não foi marcado como expirado na coleta e a data de validade (se houver) não passou. */
+export function vigente(c: Cupom, hoje = new Date()): boolean {
+  if (c.ativo === false) return false;
+  const v = validadeCupom(c, hoje);
+  return !v || v.getTime() >= hoje.getTime();
+}
 const textoCupom = (c: Cupom) => ((c.descricao || '') + ' . ' + (c.regras || '') + (c.condicoes && c.condicoes !== 'Confira as regras no site da loja' && c.condicoes !== c.regras ? ' . ' + c.condicoes : ''));
 const semExclusoes = (t: string) => t.replace(/n[aã]o\s+(?:[eé]\s+)?(?:aplic[aá]vel|v[aá]lid[oa]|vale|se\s+aplica|cumulativ[oa])[^.;!]*/gi, ' ').replace(/exceto[^.;!]*/gi, ' ');
 
@@ -149,7 +179,7 @@ export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: 
 const MARCAS_CODIGO = ['hyperx', 'logitech', 'razer', 'redragon', 'corsair', 'samsung', 'philco', 'jbl', 'asus', 'acer', 'lenovo', 'dell', 'alienware',
   'husky', 'kingston', 'sandisk', 'xiaomi', 'motorola', 'apple', 'iphone', 'intel', 'nvidia', 'gigabyte', 'epson', 'brother', 'electrolux', 'midea',
   'britania', 'mondial', 'elgin', 'positivo', 'multilaser', 'sony', 'nintendo', 'xbox', 'playstation', 'dualsense', 'seagate', 'crucial', 'adata',
-  'galax', 'zotac', 'hisense', 'philips', 'fortrek', 'havit', 'machenike', 'steelseries', 'astro', 'oppo', 'realme', 'huawei', 'garmin', 'canon'];
+  'galax', 'zotac', 'attackshark', 'hisense', 'philips', 'fortrek', 'havit', 'machenike', 'steelseries', 'astro', 'oppo', 'realme', 'huawei', 'garmin', 'canon'];
 // marcas curtas só no começo do código seguidas de número ou de poucas letras (evita "FULLGIFT" virar LG)
 const MARCAS_CURTAS = /^(lg|hp|tcl|aoc|amd|msi|wd)(?=\d|$)/i;
 export function marcaDoCodigo(codigo: string): string {
@@ -162,7 +192,7 @@ export function marcaDoCodigo(codigo: string): string {
 const APELIDOS_MARCA: Record<string, RegExp> = {
   apple: /apple|iphone|ipad|macbook|airpods/i, dell: /dell|alienware|inspiron|latitude|vostro/i, alienware: /alienware|dell/i,
   playstation: /playstation|\bps\s?[2345]\b|dual\s?sense|sony/i, dualsense: /dual\s?sense|playstation|ps\s?5/i, sony: /sony|playstation|dual\s?sense|bravia/i,
-  xbox: /xbox|microsoft/i, nintendo: /nintendo|switch|joy-?con/i, wd: /\bwd\b|western\s+digital/i, hp: /\bhp\b|victus|omen/i, lg: /\blg\b/i,
+  xbox: /xbox|microsoft/i, nintendo: /nintendo|switch|joy-?con/i, wd: /\bwd\b|western\s+digital/i, hp: /\bhp\b|victus|omen/i, attackshark: /attack\s?shark/i, lg: /\blg\b/i,
 };
 const regMarca = new Map<string, RegExp>();
 function mesmaMarca(marca: string, texto: string): boolean {
@@ -241,9 +271,21 @@ export function rotuloDesconto(d: Desconto | null | undefined): string {
   return d.tipo === 'R$' ? `${r(d.v)} OFF` : `${d.v}% OFF${d.teto ? ` (até ${r(d.teto)})` : ''}`;
 }
 
+/** Faixas de desconto progressivo do texto, da menor compra mínima para a maior. */
+function faixasCupom(c: Cupom): {v: number; min: number}[] {
+  return porCupom('faixas', c, () => [...TEXTO_CUPOM(c).toLowerCase().matchAll(/r\$\s*([\d.]+(?:,\d{1,2})?)\s*(?:off|de\s+desconto)\s+(?:em\s+)?(?:compras|pedidos)?\s*(?:acima|a\s+partir)\s+de\s+r\$\s*([\d.]+(?:,\d{1,2})?)/g)]
+    .map(m => ({v: numBR(m[1]), min: numBR(m[2])})).filter(x => x.v > 0 && x.min > x.v).sort((a, b) => a.min - b.min));
+}
 export interface Avaliacao { min: number | null; d?: Desconto | null; atinge: boolean | null; estimado: number | null; aviso: string; condicoes?: string[] }
 export function avaliarCupom(c: Cupom, n: Produto): Avaliacao {
-  const preco = n.precoNum, min = minimoCupom(c), d = descontoCupom(c);
+  const preco = n.precoNum, faixas = faixasCupom(c);
+  let min = minimoCupom(c), d = descontoCupom(c);
+  // descontos progressivos ("R$ 20 OFF acima de R$ 200; R$ 50 OFF acima de R$ 500…"): vale a maior faixa que o preço atinge
+  if (faixas.length >= 2) {
+    min = faixas[0].min;
+    const f = preco ? faixas.filter(x => x.min <= preco).pop() : undefined;
+    if (f) { min = f.min; d = {tipo: 'R$', v: f.v}; }
+  }
   const r: Avaliacao = {min, d, atinge: min == null || !preco ? null : preco >= min, estimado: null, aviso: '', condicoes: condicoesCupom(c)};
   if (!preco || !d || r.atinge === false) return r;
   if (d.tipo === 'R$' && min == null && d.v > preco * 0.3) { r.aviso = 'desconto alto e mínimo não informado: deve exigir compra maior'; return r; }
@@ -267,7 +309,7 @@ export function cuponsDaLoja(cupons: Cupom[], n: Produto): CupomDoProduto[] {
 function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   const loja = lojaCupomDe(n);
   const ordemAval = (a: Avaliacao) => a.atinge === false ? 2 : a.estimado != null ? 0 : 1;
-  return cupons.filter(c => c.ativo !== false && lojaDoCupom(c) === loja)
+  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja)
     .map(c => ({c, e: escopoCupom(c, n)})).filter(x => PESO_ESCOPO[x.e.tipo])
     .map(x => {
       const min = minimoCupom(x.c);
@@ -278,7 +320,7 @@ function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
 }
 export function cuponsForaDaLoja(cupons: Cupom[], n: Produto): number {
   const loja = lojaCupomDe(n);
-  return cupons.filter(c => c.ativo !== false && lojaDoCupom(c) === loja && !PESO_ESCOPO[escopoCupom(c, n).tipo]).length;
+  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja && !PESO_ESCOPO[escopoCupom(c, n).tipo]).length;
 }
 /** Melhor preço estimado com algum cupom da loja (para o card). */
 export function melhorComCupom(cupons: Cupom[], n: Produto): CupomDoProduto | null {
@@ -295,7 +337,18 @@ export interface PrecoComCupom {
   /** outros cupons de seleção que também podem valer (até 2) */
   talvezOutros: Talvez[];
 }
-export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean};
+export type Talvez = CupomDoProduto & {estimado: number; provavel: boolean; /** desconto alto sem prova de que vale (ver ALTO_DESCONTO) */ alerta?: boolean};
+/** Acima disso (fração do preço) o cupom precisa de prova de que vale para o item. */
+export const ALTO_DESCONTO = 0.15;
+const SITE_TODO = /todo\s+o\s+site|site\s+todo|toda\s+(?:a\s+)?loja|loja\s+toda|qualquer\s+(?:produto|compra|item)|todos\s+os\s+produtos|em\s+tudo\b|sem\s+exce[çc]/i;
+function provaDescontoAlto(x: CupomDoProduto): boolean {
+  // "monitores selecionados", "produtos específicos": mesmo citando o tipo do item, só vale para parte deles
+  if (SELECAO.test(semExclusoes(TEXTO_CUPOM(x.c)).toLowerCase())) return false;
+  if (x.e.tipo === 'item') return true;
+  // "R$ 16 OFF acima de R$ 89" (AliExpress, Shopee): a regra está dita e o item atinge o mínimo
+  if (x.a.d?.tipo === 'R$' && x.a.min != null && x.a.atinge === true) return true;
+  return SITE_TODO.test(semExclusoes(TEXTO_CUPOM(x.c))) && !(x.a.d?.tipo === 'R$' && x.a.min == null);
+}
 /** Preço final que o usuário paga: aplica cada cupom da loja que vale para o item (categoria, modelo e compra mínima). */
 const cachePreco = new WeakMap<Cupom[], Map<string, PrecoComCupom>>();
 export function precoComCupom(cupons: Cupom[], n: Produto): PrecoComCupom {
@@ -311,12 +364,22 @@ function precoComCupomCalc(cupons: Cupom[], n: Produto): PrecoComCupom {
   const l = cuponsDaLoja(cupons, n);
   const ok = l.filter(x => x.e.tipo !== 'selecao' && x.a.estimado != null && x.a.estimado < preco)
     .sort((a, b) => a.a.estimado! - b.a.estimado! || (a.a.condicoes?.length || 0) - (b.a.condicoes?.length || 0));
-  const melhor = ok[0] || null;
-  const semCondicao = melhor && melhor.a.condicoes?.length ? ok.find(x => !x.a.condicoes?.length) || null : null;
+  // desconto alto (> 15% do preço) só é "vale" com prova: o cupom é do tipo do item, ou diz que vale para o site todo.
+  // Desconto em R$ alto sem compra mínima informada também não: quase sempre tem mínimo ou é para outros produtos.
+  // Os outros vão para "teste no carrinho" (ex.: R$ 100 OFF num controle de R$ 320 vindo de um cupom genérico).
+  const altos: Talvez[] = [];
+  const conf = ok.filter(x => {
+    if ((preco - x.a.estimado!) / preco <= ALTO_DESCONTO || provaDescontoAlto(x)) return true;
+    altos.push({...x, e: {tipo: 'selecao', motivo: `desconto alto (${Math.round((preco - x.a.estimado!) / preco * 100)}%) e o cupom não diz que vale para este tipo de produto ou para o site todo${x.a.min == null && x.a.d?.tipo === 'R$' ? ', nem a compra mínima' : ''}: confira no carrinho`},
+      estimado: x.a.estimado!, provavel: false, alerta: true});
+    return false;
+  });
+  const melhor = conf[0] || null;
+  const semCondicao = melhor && melhor.a.condicoes?.length ? conf.find(x => !x.a.condicoes?.length) || null : null;
   const ref = melhor ? melhor.a.estimado! : preco;
   const it = itemCfg(n);
-  const lista = l.filter(x => x.e.tipo === 'selecao' && x.a.atinge !== false)
-    .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: !!(it?.cupom && it.cupom.test(x.c.codigo || ''))}))
+  const lista = [...l.filter(x => x.e.tipo === 'selecao' && x.a.atinge !== false)
+    .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: !!(it?.cupom && it.cupom.test(x.c.codigo || ''))})), ...altos]
     .filter((x): x is Talvez => x.estimado != null && x.estimado < ref - 0.5)
     .sort((a, b) => (+b.provavel - +a.provavel) || a.estimado - b.estimado);
   // no quadro "Com cupom (se valer)" só entra cupom de seleção plausível: o código cita o tipo do produto, ou o desconto
@@ -342,17 +405,17 @@ export function listaCupons(cupons: Cupom[], ctx: ContextoCupons, alvo: {secao: 
   const relevante = (c: Cupom) => f.todos || (ctx.lojas.has(lojaDoCupom(c)) && !!PESO_ESCOPO[esc.get(c)!.tipo]);
   const lojas = [...new Set(cupons.filter(relevante).map(lojaDoCupom))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const loja = lojas.includes(f.loja) ? f.loja : '';
-  const ativos = cupons.filter(c => c.ativo !== false && relevante(c)).length;
+  const ativos = cupons.filter(c => vigente(c) && relevante(c)).length;
   const peso = (c: Cupom) => (PESO_ESCOPO[esc.get(c)!.tipo] || 0) * 10 + pesoCupom(c, ctx);
   const visiveis = cupons
-    .filter(c => relevante(c) && (!loja || lojaDoCupom(c) === loja) && (f.velhos || c.ativo !== false) && (!f.cat || catCupom(c) === f.cat))
+    .filter(c => relevante(c) && (!loja || lojaDoCupom(c) === loja) && (f.velhos || vigente(c)) && (!f.cat || catCupom(c) === f.cat))
     .sort((a, b) => peso(b) - peso(a));
   return {lojas, loja, ativos, visiveis, escopo: (c: Cupom) => esc.get(c)!};
 }
 
 /** Lojas do contexto sem cupom com código público agora (texto do topo da coluna). */
 export function lojasSemCupom(cupons: Cupom[], ctx: ContextoCupons, produtosSelecionados: Produto[]) {
-  const comCupom = new Set(cupons.filter(c => c.ativo !== false).map(lojaDoCupom));
+  const comCupom = new Set(cupons.filter(c => vigente(c)).map(lojaDoCupom));
   const lojasProd = [...new Set(produtosSelecionados.map(lojaCupomDe).filter(Boolean))];
   const semCupom = [...ctx.lojas].filter(l => !comCupom.has(l) && (lojasProd.includes(l) || ['Shopee', 'Temu', 'AliExpress'].includes(l)));
   return {lojasProd, semCupom};

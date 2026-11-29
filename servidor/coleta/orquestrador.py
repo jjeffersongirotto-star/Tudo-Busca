@@ -11,6 +11,7 @@ import copy
 import logging
 import re
 import time
+from datetime import date
 
 from . import amazon, cupons as cupons_mod, dell, games, kabum, vtex, zoom
 from .enrich import enriquecer
@@ -61,8 +62,28 @@ def _cupons(cupons, hoje):
     for c in cupons:
         c = dict(c)
         val = (c.get('validade') or '').strip()
-        achadas = [] if re.match(r'n[ãa]o', val, re.I) else re.findall(r'(?:at[ée]\s*|^)(\d{2})/(\d{2})/(\d{4})', val, re.I)
-        datas = [(int(y), int(m), int(d)) for d, m, y in achadas]
+        textos = [] if re.match(r'n[ãa]o', val, re.I) else [val]
+        # sem validade no campo: "Válido até 30/11/2026" no texto do cupom
+        if not textos or not re.search(r'\d{1,2}/\d{1,2}', val):
+            textos += [m.group(0) for t in (c.get('descricao'), c.get('regras'), c.get('condicoes'))
+                       for m in [re.search(r'v[áa]lid[oa]s?\s+at[ée]\s+(?:o\s+dia\s+)?[\d/]+', t or '', re.I)] if m]
+        datas = []
+        for t in textos:
+            for d, m, y in re.findall(r'(?:at[ée]\s*(?:o\s+dia\s+)?|^)(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])', t, re.I):
+                d, m = int(d), int(m)
+                if not (1 <= d <= 31 and 1 <= m <= 12):
+                    continue
+                # "Até 30/11" sem ano: deste ano; se isso já passou há mais de 2 meses, é do ano que vem
+                if y:
+                    y = int(y) + (2000 if len(y) == 2 else 0)
+                else:
+                    y = hoje.year
+                    try:
+                        if (date(hoje.year, hoje.month, hoje.day) - date(y, m, d)).days > 61:
+                            y += 1
+                    except ValueError:   # 31/02…
+                        continue
+                datas.append((y, m, d))
         if datas and c.get('ativo') is not False:
             y, mth, d = max(datas)  # várias fontes: vale a validade mais longa
             if (y, mth, d) < (hoje.year, hoje.month, hoje.day):

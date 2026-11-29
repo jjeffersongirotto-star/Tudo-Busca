@@ -1,12 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { DADOS, ESPERADO } from './fixture';
-import { catCupom, minimoCupom, descontoCupom, escopoCupom, cuponsDaLoja, melhorComCupom, cuponsForaDaLoja, avaliarCupom, contextoCupons, listaCupons, precoComCupom, rotuloDesconto } from '../src/logica/cupons';
+import { catCupom, minimoCupom, descontoCupom, escopoCupom, cuponsDaLoja, melhorComCupom, cuponsForaDaLoja, avaliarCupom, contextoCupons, listaCupons, precoComCupom, rotuloDesconto, vigente } from '../src/logica/cupons';
 import type { Cupom, Produto } from '../src/logica/tipos';
 import { separarSecoes, secaoAtual, itemAtual, nomeSel, produtosSel, type Selecao } from '../src/logica/secoes';
 
 const {pcs, jogos} = separarSecoes(DADOS.produtos);
 
 describe('cupons = página original', () => {
+  // a validade dos cupons é comparada com a data de hoje: os testes usam a data da coleta do fixture
+  beforeAll(() => { vi.useFakeTimers({toFake: ['Date']}); vi.setSystemTime(new Date('2026-11-11T12:00:00-03:00')); });
+  afterAll(() => { vi.useRealTimers(); });
   it('categoria, mínimo, desconto e escopo de cada cupom', () => {
     for (const c of DADOS.cupons) {
       expect([c.id, catCupom(c)]).toEqual([c.id, ESPERADO.catCupom[c.id]]);
@@ -146,5 +149,43 @@ describe('marca no código do cupom', () => {
     expect(escopoCupom(cup('LG100'), controle).tipo).toBe('outro');
     const nb = {id: 'n', loja: 'Lenovo', secao: 'computadores', precoNum: 3000, nome: 'Notebook IdeaPad Slim 3'} as Produto;
     expect(escopoCupom({...cup('LENOVO55', 'R$ 55 OFF em notebooks Lenovo'), loja: 'Lenovo'} as Cupom, nb).tipo).not.toBe('outro');
+  });
+});
+
+describe('desconto alto e validade', () => {
+  const prod = {id: 'p1', nome: 'Controle DualSense PS5 Branco', loja: 'Amazon', secao: 'games', item: 'controle-ps5', precoNum: 320} as Produto;
+  const cup = (x: Partial<Cupom>): Cupom => ({id: x.codigo || 'x', loja: 'Amazon', ativo: true, ...x});
+  it('R$ 80 OFF genérico num item de R$ 320 vai para "teste no carrinho"', () => {
+    const pc = precoComCupom([cup({codigo: 'GANHE80', descricao: 'R$ 80 OFF em compras na Amazon'})], prod);
+    expect(pc.melhor).toBeNull();
+    expect([pc.talvez, ...pc.talvezOutros].some(t => t?.c.codigo === 'GANHE80' && t.alerta)).toBe(true);
+  });
+  it('desconto alto que diz "todo o site" com mínimo continua confirmado; até 15% continua', () => {
+    expect(precoComCupom([cup({codigo: 'SITE20', descricao: '20% OFF em todo o site'})], prod).melhor?.c.codigo).toBe('SITE20');
+    expect(precoComCupom([cup({codigo: 'DEZ', descricao: '10% OFF em compras'})], prod).melhor?.c.codigo).toBe('DEZ');
+    expect(precoComCupom([cup({codigo: 'T100', descricao: 'R$ 100 OFF em todo o site'})], prod).melhor).toBeNull();
+    expect(precoComCupom([cup({codigo: 'T100M', descricao: 'R$ 100 OFF em todo o site em compras acima de R$ 300'})], prod).melhor?.c.codigo).toBe('T100M');
+  });
+  it('"selecionados", código de marca e descontos progressivos', () => {
+    const mon = {id: 'm1', nome: 'Monitor Gamer LG 24" Full HD', loja: 'KaBuM!', secao: 'pecas', item: 'pc-monitor', precoNum: 469} as Produto;
+    const ks = (x: Partial<Cupom>) => cup({loja: 'KaBuM!', ...x});
+    expect(precoComCupom([ks({codigo: 'MONITOR25', descricao: '25% OFF. Monitores selecionados com desconto exclusivo'})], mon).melhor).toBeNull();
+    expect(escopoCupom(ks({codigo: 'ATTACKSHARK25', descricao: '25% OFF em monitores'}), mon).tipo).toBe('outro');
+    const black = cup({loja: 'Americanas', codigo: 'BLACK', descricao: 'R$250 de economia',
+      regras: 'Descontos progressivos: R$20 OFF em compras acima de R$200; R$50 OFF em compras acima de R$500; R$100 OFF em compras acima de R$1.000; R$250 OFF em compras acima de R$3.000.'});
+    const ctl = {...prod, loja: 'Americanas', precoNum: 599.99} as Produto;
+    expect(avaliarCupom(black, ctl).estimado).toBeCloseTo(549.99);
+    expect(avaliarCupom(black, {...ctl, precoNum: 150} as Produto).atinge).toBe(false);
+  });
+  it('validade: com e sem ano, várias datas, e "não confirmada"', () => {
+    const hoje = new Date(2026, 10, 29, 10);
+    expect(vigente(cup({validade: 'Até 28/11'}), hoje)).toBe(false);
+    expect(vigente(cup({validade: 'Até 30/11'}), hoje)).toBe(true);
+    expect(vigente(cup({validade: 'Até 05/01'}), hoje)).toBe(true);   // de janeiro do ano que vem
+    expect(vigente(cup({validade: 'até 17/11/2021 · até 31/12/2026'}), hoje)).toBe(true);
+    expect(vigente(cup({validade: 'até 26/11/2026'}), hoje)).toBe(false);
+    expect(vigente(cup({validade: 'não confirmada (até 06/04/2026)'}), hoje)).toBe(true);
+    expect(vigente(cup({validade: 'não informada', regras: 'Válido até 20/11/2026 ou enquanto durar'}), hoje)).toBe(false);
+    expect(vigente(cup({validade: 'até 04/12/2026', ativo: false}), hoje)).toBe(false);
   });
 });
