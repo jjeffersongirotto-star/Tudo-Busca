@@ -85,8 +85,20 @@ function useEstadoApp() {
     if (!dados.produtos.length) return;
     // só o cupom que com certeza vale (quadro verde); o "se valer" (itens selecionados) não conta para destaque
     const pago = (n: Produto) => precoComCupom(dados.cupons, n).melhor?.a.estimado ?? n.precoNum ?? 1e12;
-    const t = setTimeout(() => setDestaques(calcularDestaques(dados.produtos, pago)), 400);
-    return () => clearTimeout(t);
+    // em pedaços de 60 produtos com pausa entre eles: a tela continua respondendo (toques, contador do download…)
+    // enquanto os preços com cupom vão sendo calculados e guardados; no fim o cálculo dos destaques usa o que já foi guardado
+    let cancelado = false;
+    const pausa = (ms: number) => new Promise(r => setTimeout(r, ms));
+    (async () => {
+      await pausa(400);
+      const lista = dados.produtos.filter(n => n.precoNum && !n.precoAntigo);
+      for (let i = 0; i < lista.length && !cancelado; i += 60) {
+        for (const n of lista.slice(i, i + 60)) pago(n);
+        await pausa(0);
+      }
+      if (!cancelado) setDestaques(calcularDestaques(dados.produtos, pago));
+    })();
+    return () => { cancelado = true; };
   }, [dados]);
   // destaques: de tudo ao abrir; depois que a pessoa escolhe uma seção, só dela
   const [escolheu, setEscolheu] = useState(false);
