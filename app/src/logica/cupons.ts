@@ -400,7 +400,6 @@ function precoComCupomCalc(cupons: Cupom[], n: Produto): PrecoComCupom {
   const melhor = conf[0] || null;
   const semCondicao = melhor && melhor.a.condicoes?.length ? conf.find(x => !x.a.condicoes?.length) || null : null;
   const ref = melhor ? melhor.a.estimado! : preco;
-  const it = itemCfg(n);
   const lista = [...l.filter(x => x.e.tipo === 'selecao' && x.a.atinge !== false)
     .map(x => ({...x, estimado: avaliarCupom(x.c, n).estimado, provavel: citaOProduto(x.c, n)}))
     // cupom de "itens selecionados" sem nada que ligue ao produto (KaBuM!: quase todo cupom é de UM produto ou campanha do link)
