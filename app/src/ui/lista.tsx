@@ -10,7 +10,7 @@ import { ehTV, notaTV, cbBrutoTV } from '@/logica/tv';
 import type { Produto } from '@/logica/tipos';
 import { FILTROS, OPCOES_NUM, POR_PAGINA, ICONE_TIPO, opcoesFiltros, filtrados, montarLista, valorNota } from '@/logica/filtros';
 import { FILTROS_G, OPCOES_G, opcoesFiltrosG, filtradosG, ordemG } from '@/logica/ofertas';
-import { cuponsDaLoja, precoComCupom, precoFinal, rotuloDesconto, descontoCupom, type PrecoComCupom } from '@/logica/cupons';
+import { cuponsDaLoja, precoComCupom, precoFinal, rotuloDesconto, descontoCupom, naoFuncionaramPara, type PrecoComCupom } from '@/logica/cupons';
 import { secaoAtual, subAtual, itemAtual, nomeSel, itemCfg } from '@/logica/secoes';
 import type { Pontuacao } from '@/logica/nota';
 import { fmt1, fmtPol, reais, ni } from '@/logica/formato';
@@ -91,29 +91,56 @@ function CaixaCupom({ v, cod, ok, bonus }: { v: number; cod?: string; ok: boolea
 }
 const TagVelho = ({ n }: { n: Produto }) => n.precoAntigo ? <Tag fundo="rgba(251,146,60,0.14)" cor="#fdba74">⚠ preço de coleta anterior</Tag> : null;
 
+/** 👎 Não funcionou: a loja recusou o cupom no carrinho. Some deste produto e dos do mesmo tipo na mesma loja (fica guardado no aparelho). */
+function NaoFuncionou({ codigo, n }: { codigo?: string; n: Produto }) {
+  const {marcarNaoFuncionou} = useApp();
+  if (!codigo) return null;
+  return (
+    <Pressable onPress={() => marcarNaoFuncionou(codigo, n)} accessibilityRole="button" accessibilityLabel={`O cupom ${codigo} não funcionou`}
+      testID="naoFuncionou" hitSlop={6} style={({pressed}) => [st.btnNaoFunc, pressed && {opacity: 0.7}]}>
+      <T peso="negrito" style={{color: '#fca5a5', fontSize: 11.8}}>👎 {codigo} não funcionou</T>
+    </Pressable>
+  );
+}
+
 /** Preço final com o melhor cupom que vale para o item (categoria, modelo e compra mínima conferidos). */
 function VocePaga({ n, pc }: { n: Produto; pc?: PrecoComCupom }) {
-  if (!pc || (!pc.melhor && !pc.talvez && !pc.talvezOutros.length)) return null;
-  const m = pc.melhor;
+  const {marcarNaoFuncionou} = useApp();
+  const recusados = naoFuncionaramPara(n);
+  if ((!pc || (!pc.melhor && !pc.talvez && !pc.talvezOutros.length)) && !recusados.length) return null;
+  const m = pc?.melhor;
   return (
     <View style={st.vocePaga} testID="vocePaga">
       {m ? (
         <>
           <T style={{color: '#bbf7d0', fontSize: 13.2}}>💰 Use o cupom <T peso="extra" style={st.codigoMini}>{m.c.codigo}</T> ({rotuloDesconto(m.a.d)}) e economize <T peso="extra" style={{color: '#fff'}}>{reais((n.precoNum || 0) - (m.a.estimado || 0))}</T></T>
           <T style={{color: '#86efac', fontSize: 11.8}}>vale para este item{m.a.min ? ` · compra mínima ${reais(m.a.min)} ✔` : ''}{m.a.aviso ? ` · ${m.a.aviso}` : ''}</T>
-          {m.a.condicoes?.length ? <T style={{color: '#fde68a', fontSize: 11.8}}>⚠ {m.a.condicoes.join(' · ')}{pc.semCondicao ? ` — sem essa condição: ~${reais(pc.semCondicao.a.estimado)} com ${pc.semCondicao.c.codigo}` : ''}</T> : null}
+          {m.a.condicoes?.length ? <T style={{color: '#fde68a', fontSize: 11.8}}>⚠ {m.a.condicoes.join(' · ')}{pc?.semCondicao ? ` — sem essa condição: ~${reais(pc.semCondicao.a.estimado)} com ${pc.semCondicao.c.codigo}` : ''}</T> : null}
+          <NaoFuncionou codigo={m.c.codigo} n={n} />
         </>
       ) : null}
-      {pc.talvez ? (
+      {pc?.talvez ? (
         <>
           {m ? <T style={{color: '#a5f3fc', fontSize: 13.2}}>🔎 Pode ficar ainda mais barato: <T peso="extra" style={{color: '#fff'}}>~{reais(pc.talvez.estimado)}</T> com <T peso="extra" style={st.codigoMini}>{pc.talvez.c.codigo}</T></T>
             : <T style={{color: '#a5f3fc', fontSize: 13.2}}>🔎 Teste o cupom <T peso="extra" style={st.codigoMini}>{pc.talvez.c.codigo}</T> no carrinho ({rotuloDesconto(descontoCupom(pc.talvez.c))})</T>}
           <T style={{color: '#7dd3fc', fontSize: 11.8}}>economia de {reais((n.precoNum || 0) - pc.talvez.estimado)} · {pc.talvez.alerta ? pc.talvez.e.motivo : `vale só para itens selecionados${pc.talvez.provavel ? ', e o código cita este tipo de produto' : ''}`}</T>
           {pc.talvezOutros.length ? <T style={{color: '#7dd3fc', fontSize: 11.8}}>outros para testar: {pc.talvezOutros.map(x => `${x.c.codigo} (${rotuloDesconto(descontoCupom(x.c))} → ~${reais(x.estimado)})`).join(' · ')}</T> : null}
+          <NaoFuncionou codigo={pc.talvez.c.codigo} n={n} />
         </>
       ) : null}
-      {!pc.talvez && pc.talvezOutros.length ? (
+      {pc && !pc.talvez && pc.talvezOutros.length ? (
         <T style={{color: '#7dd3fc', fontSize: 11.8}}>🔎 Cupons de itens selecionados para testar no carrinho (pouco provável que valham para este item): {pc.talvezOutros.map(x => `${x.c.codigo} (${rotuloDesconto(descontoCupom(x.c))})`).join(' · ')}</T>
+      ) : null}
+      {recusados.length ? (
+        <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6}}>
+          <T style={{color: C.fraco, fontSize: 11.5}}>Você marcou que não funcionou: </T>
+          {recusados.map(cod => (
+            <Pressable key={cod} onPress={() => marcarNaoFuncionou(cod, n)} accessibilityRole="button" accessibilityLabel={`Desfazer: o cupom ${cod} voltar`}
+              testID="desfazerNaoFuncionou" hitSlop={6}>
+              <T peso="negrito" style={{color: C.sub, fontSize: 11.5, textDecorationLine: 'underline'}}>{cod} (desfazer)</T>
+            </Pressable>
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -286,6 +313,7 @@ export function ColunaLista({ largura, aoSelecionar }: { largura: number; aoSele
 
 const st = StyleSheet.create({
   vocePaga: {marginTop: 8, borderWidth: 1, borderColor: 'rgba(34,197,94,0.35)', backgroundColor: 'rgba(34,197,94,0.08)', borderRadius: 10, paddingVertical: 7, paddingHorizontal: 10, gap: 2},
+  btnNaoFunc: {alignSelf: 'flex-start', borderWidth: 1, borderColor: 'rgba(248,113,113,0.45)', backgroundColor: 'rgba(248,113,113,0.10)', borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, marginTop: 2},
   codigoMini: {fontFamily: F.mono, fontSize: 12.5, color: '#a5f3fc'},
   h2: {paddingVertical: 15, paddingHorizontal: 18, borderBottomWidth: 1, borderColor: C.borda},
   filtros: {paddingVertical: 9, paddingHorizontal: 11, borderBottomWidth: 1, borderColor: C.borda, flexDirection: 'row', flexWrap: 'wrap', backgroundColor: 'rgba(0,0,0,0.18)'},

@@ -9,14 +9,14 @@ import { separarSecoes, produtosSel as produtosSelL, mudarSelecao, secaoAtual, i
 import { calcularNotas } from '@/logica/nota';
 import { calcularOfertas } from '@/logica/ofertas';
 import { calcularDestaques, type Destaque } from '@/logica/destaques';
-import { contextoCupons, precoComCupom } from '@/logica/cupons';
+import { contextoCupons, precoComCupom, chaveNaoFuncionou, definirNaoFuncionou } from '@/logica/cupons';
 import { FILTROS_PADRAO, POR_PAGINA, type EstadoFiltros } from '@/logica/filtros';
 import { FILTROS_G_PADRAO, type EstadoFiltrosG } from '@/logica/ofertas';
 import { decidirVersao, type ResultadoVersao, type RespostaVersao } from '@/logica/versao';
 import { carregarLocal, aplicarDados, DADOS_VAZIOS } from '@/dados/repositorio';
 import { buscarDados, buscarDadosGithub, lerVersao, lerNativoDireto } from '@/dados/api';
 import { buscarCategoria, resumoBusca } from '@/dados/busca';
-import { lerFavoritos, guardarFavoritos, lerSelecao, guardarSelecao, lerTexto, gravarTexto, CHAVES } from '@/dados/armazenamento';
+import { lerNaoFuncionou, guardarNaoFuncionou, lerFavoritos, guardarFavoritos, lerSelecao, guardarSelecao, lerTexto, gravarTexto, CHAVES } from '@/dados/armazenamento';
 import { VERSAO_WEB } from '@/versaoApp';
 
 export type TipoAviso = 'ok' | 'erro' | 'info' | 'versao';
@@ -43,6 +43,7 @@ function useEstadoApp() {
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [dica, setDica] = useState<ResultadoVersao>(null);
   const [atualizando, setAtualizando] = useState(false);
+  const naoFuncionou = useRef<Set<string>>(new Set());
   const dadosRef = useRef(dados);
   const servidorForaAte = useRef(0);
   useEffect(() => { dadosRef.current = dados; }, [dados]);
@@ -56,8 +57,9 @@ function useEstadoApp() {
       const vazio = {dados: DADOS_VAZIOS, novos: new Set<string>(), temDados: false};
       // tempo limite também no conjunto (cópia guardada + vistos): se travar, segue e baixa do GitHub
       const local = await Promise.race([carregarLocal().catch(() => vazio), new Promise<typeof vazio>(r => setTimeout(() => r(vazio), 9000))]);
-      const [f, s] = await Promise.all([lerFavoritos().catch(() => new Set<string>()), lerSelecao().catch(() => SELECAO_PADRAO)]);
+      const [f, s, nf] = await Promise.all([lerFavoritos().catch(() => new Set<string>()), lerSelecao().catch(() => SELECAO_PADRAO), lerNaoFuncionou().catch(() => new Set<string>())]);
       if (!vivo) return;
+      naoFuncionou.current = nf; definirNaoFuncionou(nf);
       setDados(local.dados); setNovos(local.novos); setFavs(f); setSel(s); setCarregado(local.temDados);
       try {
         const novo = await buscarDadosGithub().catch(() => buscarDados(20000));
@@ -117,6 +119,13 @@ function useEstadoApp() {
     setEscolheu(true);
   }, []);
 
+  // 👎 "Não funcionou" (ou desfazer): guarda no aparelho e refaz os preços com cupom (novo array de cupons = caches novos)
+  const marcarNaoFuncionou = useCallback((codigo: string, n: Produto) => {
+    const x = new Set(naoFuncionou.current), k = chaveNaoFuncionou(codigo, n);
+    if (x.has(k)) x.delete(k); else x.add(k);
+    naoFuncionou.current = x; definirNaoFuncionou(x); guardarNaoFuncionou(x);
+    setDados(d => ({...d, cupons: [...d.cupons]}));
+  }, []);
   const alternarFav = useCallback((id: string) => setFavs(f => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); guardarFavoritos(n); return n; }), []);
   const alternarExp = useCallback((id: string) => setExpandidos(f => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
   const setFiltros = useCallback((m: Partial<EstadoFiltros>) => { setFiltrosE(f => ({...f, ...m})); setLimite(POR_PAGINA); }, []);
@@ -213,7 +222,7 @@ function useEstadoApp() {
     dados, carregado, novos, favs, sel, selecionadoId, setSelecionadoId, produtoSelecionado, expandidos, limite, setLimite, limiteCupons, setLimiteCupons,
     filtros, setFiltros, setFiltroSel, limparFiltros, filtrosG, setFiltrosG, setFiltroSelG, limparFiltrosG, filtrosCupom, setFiltrosCupom,
     cuponsAbertos, setCuponsAbertos, aviso, setAviso, dica, fecharDica, atualizando, atualizar, copiar,
-    pcs, jogos, notas, melhorCb, ofertas, destaques, escolheu, prodSel, ctxCupons, escolher, alternarFav, alternarExp,
+    pcs, jogos, notas, melhorCb, ofertas, destaques, escolheu, prodSel, ctxCupons, escolher, alternarFav, alternarExp, marcarNaoFuncionou,
   };
 }
 

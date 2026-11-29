@@ -155,16 +155,16 @@ describe('marca no código do cupom', () => {
 describe('desconto alto e validade', () => {
   const prod = {id: 'p1', nome: 'Controle DualSense PS5 Branco', loja: 'Amazon', secao: 'games', item: 'controle-ps5', precoNum: 320} as Produto;
   const cup = (x: Partial<Cupom>): Cupom => ({id: x.codigo || 'x', loja: 'Amazon', ativo: true, ...x});
-  it('R$ 80 OFF genérico num item de R$ 320 vai para "teste no carrinho"', () => {
-    const pc = precoComCupom([cup({codigo: 'GANHE80', descricao: 'R$ 80 OFF em compras na Amazon'})], prod);
-    expect(pc.melhor).toBeNull();
-    expect([pc.talvez, ...pc.talvezOutros].some(t => t?.c.codigo === 'GANHE80' && t.alerta)).toBe(true);
-  });
-  it('desconto alto que diz "todo o site" com mínimo continua confirmado; até 15% continua', () => {
-    expect(precoComCupom([cup({codigo: 'SITE20', descricao: '20% OFF em todo o site'})], prod).melhor?.c.codigo).toBe('SITE20');
-    expect(precoComCupom([cup({codigo: 'DEZ', descricao: '10% OFF em compras'})], prod).melhor?.c.codigo).toBe('DEZ');
-    expect(precoComCupom([cup({codigo: 'T100', descricao: 'R$ 100 OFF em todo o site'})], prod).melhor).toBeNull();
-    expect(precoComCupom([cup({codigo: 'T100M', descricao: 'R$ 100 OFF em todo o site em compras acima de R$ 300'})], prod).melhor?.c.codigo).toBe('T100M');
+  it('desconto alto sem irregularidade continua; com irregularidade vai para "teste no carrinho"', () => {
+    expect(precoComCupom([cup({codigo: 'VINTE', descricao: '20% OFF em compras'})], prod).melhor?.c.codigo).toBe('VINTE');
+    expect(precoComCupom([cup({codigo: 'T80M', descricao: 'R$ 80 OFF em compras acima de R$ 300'})], prod).melhor?.c.codigo).toBe('T80M');
+    for (const [codigo, descricao, motivo] of [['GANHE80', 'R$ 80 OFF em compras na Amazon', 'compra mínima'], ['PRIME20', '20% OFF. Vale só por 30 minutos, das 12h às 12h30.', 'pouco tempo']]) {
+      const pc = precoComCupom([cup({codigo, descricao})], prod);
+      expect(pc.melhor).toBeNull();
+      const t = [pc.talvez, ...pc.talvezOutros].find(x => x?.c.codigo === codigo);
+      expect(t?.alerta ? t.e.motivo : '').toContain(motivo);
+    }
+    expect(precoComCupom([cup({codigo: 'DEZ', descricao: '10% OFF em produtos selecionados'})], prod).melhor).toBeNull();   // seleção comum: já era teste
   });
   it('"selecionados", código de marca e descontos progressivos', () => {
     const mon = {id: 'm1', nome: 'Monitor Gamer LG 24" Full HD', loja: 'KaBuM!', secao: 'pecas', item: 'pc-monitor', precoNum: 469} as Produto;
@@ -187,5 +187,23 @@ describe('desconto alto e validade', () => {
     expect(vigente(cup({validade: 'não confirmada (até 06/04/2026)'}), hoje)).toBe(true);
     expect(vigente(cup({validade: 'não informada', regras: 'Válido até 20/11/2026 ou enquanto durar'}), hoje)).toBe(false);
     expect(vigente(cup({validade: 'até 04/12/2026', ativo: false}), hoje)).toBe(false);
+  });
+});
+
+describe('👎 não funcionou', () => {
+  it('some do produto e dos do mesmo tipo na mesma loja; desfazer traz de volta', async () => {
+    const {definirNaoFuncionou, chaveNaoFuncionou, naoFuncionaramPara} = await import('../src/logica/cupons');
+    const a = {id: 'a', nome: 'Controle DualSense PS5', loja: 'KaBuM!', secao: 'games', item: 'controle-ps5', precoNum: 400} as Produto;
+    const b = {...a, id: 'b', nome: 'Controle DualSense Edge'} as Produto, tv = {...a, id: 't', item: 'tv', nome: 'Smart TV 50'} as Produto;
+    const cs: Cupom[] = [{id: 'k', codigo: 'DEZ10', loja: 'KaBuM!', descricao: '10% OFF em compras', ativo: true}];
+    expect(precoComCupom(cs, a).melhor?.c.codigo).toBe('DEZ10');
+    definirNaoFuncionou(new Set([chaveNaoFuncionou('dez10', a)]));
+    const cs2 = [...cs];
+    expect(precoComCupom(cs2, a).melhor).toBeNull();
+    expect(precoComCupom(cs2, b).melhor).toBeNull();
+    expect(precoComCupom(cs2, tv).melhor?.c.codigo).toBe('DEZ10');
+    expect(naoFuncionaramPara(b)).toEqual(['DEZ10']);
+    definirNaoFuncionou(new Set());
+    expect(precoComCupom([...cs], a).melhor?.c.codigo).toBe('DEZ10');
   });
 });
