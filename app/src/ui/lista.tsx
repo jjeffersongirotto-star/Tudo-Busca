@@ -96,9 +96,9 @@ function NaoFuncionou({ codigo, n }: { codigo?: string; n: Produto }) {
   const {marcarNaoFuncionou} = useApp();
   if (!codigo) return null;
   return (
-    <Pressable onPress={() => marcarNaoFuncionou(codigo, n)} accessibilityRole="button" accessibilityLabel={`O cupom ${codigo} não funcionou`}
+    <Pressable onPress={() => marcarNaoFuncionou(codigo, n)} accessibilityRole="button" accessibilityLabel={`Avisar que o cupom ${codigo} não funcionou`}
       testID="naoFuncionou" hitSlop={6} style={({pressed}) => [st.btnNaoFunc, pressed && {opacity: 0.7}]}>
-      <T peso="negrito" style={{color: '#fca5a5', fontSize: 11.8}}>👎 {codigo} não funcionou</T>
+      <T peso="negrito" style={{color: C.sub, fontSize: 11.8}}>Testou e o {codigo} não deu certo? Toque aqui 👎</T>
     </Pressable>
   );
 }
@@ -336,7 +336,7 @@ const st = StyleSheet.create({
   vocePaga: {marginTop: 8, borderWidth: 1, borderColor: 'rgba(34,197,94,0.35)', backgroundColor: 'rgba(34,197,94,0.08)', borderRadius: 10, paddingVertical: 7, paddingHorizontal: 10, gap: 2},
   chipOrdem: {borderWidth: 1, borderColor: C.borda, borderRadius: 999, paddingVertical: 6, paddingHorizontal: 12},
   chipOrdemOn: {borderColor: 'rgba(139,92,246,0.8)', backgroundColor: 'rgba(139,92,246,0.25)'},
-  btnNaoFunc: {alignSelf: 'flex-start', borderWidth: 1, borderColor: 'rgba(248,113,113,0.45)', backgroundColor: 'rgba(248,113,113,0.10)', borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, marginTop: 2},
+  btnNaoFunc: {alignSelf: 'flex-start', borderWidth: 1, borderColor: C.borda, backgroundColor: 'rgba(255,255,255,0.04)', borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10, marginTop: 2},
   codigoMini: {fontFamily: F.mono, fontSize: 12.5, color: '#a5f3fc'},
   h2: {paddingVertical: 15, paddingHorizontal: 18, borderBottomWidth: 1, borderColor: C.borda},
   filtros: {paddingVertical: 9, paddingHorizontal: 11, borderBottomWidth: 1, borderColor: C.borda, flexDirection: 'row', flexWrap: 'wrap', backgroundColor: 'rgba(0,0,0,0.18)'},
