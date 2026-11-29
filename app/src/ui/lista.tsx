@@ -114,7 +114,7 @@ function VocePaga({ n, pc }: { n: Produto; pc?: PrecoComCupom }) {
       {m ? (
         <>
           <T style={{color: '#bbf7d0', fontSize: 13.2}}>💰 Use o cupom <T peso="extra" style={st.codigoMini}>{m.c.codigo}</T> ({rotuloDesconto(m.a.d)}) e economize <T peso="extra" style={{color: '#fff'}}>{reais((n.precoNum || 0) - (m.a.estimado || 0))}</T></T>
-          <T style={{color: '#86efac', fontSize: 11.8}}>vale para este item{m.a.min ? ` · compra mínima ${reais(m.a.min)} ✔` : ''}{m.a.aviso ? ` · ${m.a.aviso}` : ''}</T>
+          <T style={{color: '#86efac', fontSize: 11.8}}>{m.e.link ? '✔ este produto está na página do cupom' : 'vale para este item'}{m.a.min ? ` · compra mínima ${reais(m.a.min)} ✔` : ''}{m.a.aviso ? ` · ${m.a.aviso}` : ''}</T>
           {m.a.condicoes?.length ? <T style={{color: '#fde68a', fontSize: 11.8}}>⚠ {m.a.condicoes.join(' · ')}{pc?.semCondicao ? ` — sem essa condição: ~${reais(pc.semCondicao.a.estimado)} com ${pc.semCondicao.c.codigo}` : ''}</T> : null}
           <NaoFuncionou codigo={m.c.codigo} n={n} />
         </>

@@ -78,6 +78,12 @@ export interface Cupom {
   status?: string;
   ativo?: boolean;
   coletado?: string;
+  /** link do cupom (Méliuz) e o que a coleta achou nele: produtos da página da campanha */
+  link?: string;
+  linkDestino?: string;
+  linkTipo?: 'produtos' | 'site' | 'desconhecido';
+  produtosLink?: string[];
+  linkVisto?: string;
 }
 
 export interface Dados {

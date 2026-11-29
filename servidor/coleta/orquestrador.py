@@ -13,7 +13,7 @@ import re
 import time
 from datetime import date
 
-from . import amazon, cupons as cupons_mod, dell, games, kabum, vtex, zoom
+from . import amazon, cupons as cupons_mod, dell, games, kabum, links_cupons, vtex, zoom
 from .enrich import enriquecer
 from .http import Http
 from .util import agora, texto_data
@@ -163,6 +163,18 @@ async def executar(dados, status=None, banco=None, categoria='todas'):
         except Exception as e:
             log.exception('cupons')
             r, info = None, f'erro: {type(e).__name__}'
+        if r:
+            # produtos da página de cada cupom (link do Méliuz): reaproveita o que já foi conferido hoje
+            antes = {(c.get('loja'), c.get('codigo')): c for c in dados.get('cupons', [])}
+            for c in r:
+                a = antes.get((c['loja'], c['codigo']))
+                if a and a.get('link') == c.get('link'):
+                    c.update({k: a[k] for k in cupons_mod.CAMPOS_LINK if k in a})
+            try:
+                rl = await asyncio.wait_for(links_cupons.vincular(http, r, agora().strftime('%Y-%m-%d')), 120)
+                status['fontes']['Links de cupons'] = {'estado': 'ok', 'itens': rl.get('produtos', 0), 'msg': ', '.join(f'{k}: {v}' for k, v in rl.items())}
+            except Exception as e:
+                log.warning('links de cupons: %s', type(e).__name__)
         status['fontes']['Cupons'] = {'estado': 'ok' if r is not None else 'falhou', 'itens': len(r or []),
                                       'msg': info if isinstance(info, str) else ', '.join(f"{k}: {v['cupons']}" for k, v in info.items())}
         return r
