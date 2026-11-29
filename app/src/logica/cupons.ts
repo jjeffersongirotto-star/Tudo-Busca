@@ -166,8 +166,9 @@ export function escopoCupom(c: Cupom, n: {id?: string; url?: string; secao?: str
   // a coleta abriu o link do cupom e anotou os produtos da página: vale só para eles (e com certeza para eles)
   if (n.nome && c.linkTipo === 'produtos' && c.produtosLink?.length) {
     const lista = porCupom('produtosLink', c, () => new Set(c.produtosLink));
-    return lista.has(codigoNaLoja(n)) ? {tipo: 'item', motivo: 'este produto está na página do cupom', link: true}
-      : {tipo: 'outro', motivo: `o link do cupom é de outro${lista.size > 1 ? 's' : ''} produto${lista.size > 1 ? 's' : ''}`};
+    if (lista.has(codigoNaLoja(n))) return {tipo: 'item', motivo: 'este produto está na página do cupom', link: true};
+    // campanha grande, lida só em parte: fora da lista ainda pode valer (segue a análise pelo texto)
+    if (!c.linkParcial) return {tipo: 'outro', motivo: `o link do cupom é de outro${lista.size > 1 ? 's' : ''} produto${lista.size > 1 ? 's' : ''}`};
   }
   const sec = secaoDe(n), bruto = TEXTO_CUPOM(c);
   const base = porCupom<Map<string, Escopo>>('escopo', c, () => new Map());

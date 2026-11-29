@@ -83,6 +83,7 @@ export interface Cupom {
   linkDestino?: string;
   linkTipo?: 'produtos' | 'site' | 'desconhecido';
   produtosLink?: string[];
+  linkParcial?: boolean;
   linkVisto?: string;
 }
 

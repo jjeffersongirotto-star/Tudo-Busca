@@ -260,7 +260,7 @@ async def coletar(http, lojas=None):
     return list(achados.values()), por_site
 
 
-CAMPOS_LINK = ('linkDestino', 'linkTipo', 'produtosLink', 'linkVisto')
+CAMPOS_LINK = ('linkDestino', 'linkTipo', 'produtosLink', 'linkParcial', 'linkVisto', 'linkV')
 
 
 def juntar(antigos, novos, hoje_txt, lojas=None):
