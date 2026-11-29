@@ -222,3 +222,19 @@ describe('controle de PS5 na KaBuM! (cupons reais de 29/11)', () => {
     expect([pc.melhor, pc.talvez, pc.talvezOutros.length]).toEqual([null, null, 0]);
   });
 });
+
+describe('produtos da página do cupom (link conferido na coleta)', () => {
+  const ctl = {id: 'g-controle-ps5-kabum-1032835', url: 'https://www.kabum.com.br/produto/1032835', loja: 'KaBuM!', secao: 'games', sub: 'acessorios', item: 'controle-ps5', precoNum: 371.07, nome: 'Controle Sem Fio Sony DualSense Midnight Black'} as Produto;
+  const outro = {...ctl, id: 'g-controle-ps5-kabum-1', url: 'https://www.kabum.com.br/produto/1'} as Produto;
+  const c = {id: 'k', codigo: 'JOGUIN', loja: 'KaBuM!', descricao: 'Cupom KaBuM! libera 45% de desconto agora', regras: 'Promoção aplicada a produtos específicos.',
+    ativo: true, linkTipo: 'produtos', produtosLink: ['1032835', '77']} as Cupom;
+  it('produto da lista: confirmado, mesmo com desconto alto e "produtos específicos"', () => {
+    const pc = precoComCupom([c], ctl);
+    expect(pc.melhor?.c.codigo).toBe('JOGUIN');
+    expect(pc.melhor?.e.link).toBe(true);
+  });
+  it('produto fora da lista: não aparece', () => {
+    const pc = precoComCupom([c], outro);
+    expect([pc.melhor, pc.talvez, pc.talvezOutros.length]).toEqual([null, null, 0]);
+  });
+});

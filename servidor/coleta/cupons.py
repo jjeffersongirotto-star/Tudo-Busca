@@ -157,11 +157,12 @@ def _do_meliuz(html):
         if not cod:
             continue  # oferta sem código
         tit = re.search(r'data-offer-title="([^"]*)"', bloco[:1500])
+        link = re.search(r'data-offer-url="(https://www\.meliuz\.com\.br/[^"]+)"', bloco[:1500])
         texto = _texto(bloco[:6000])
         # regras do cupom: o texto depois de "Ver cupom CODIGO" (mínimo de compra, exclusões, validade…)
         r = re.search(r'Ver cupom\s+' + re.escape(cod) + r'\s+(.{10,400}?)(?:\s+(?:Ver mais|Mostrar|Copiar|Ativar)\b|$)', texto)
         out.append({'codigo': cod, 'descricao': H.unescape(tit.group(1)).strip() if tit else '', 'janela': texto,
-                    'regras': r.group(1).strip()[:300] if r else ''})
+                    'regras': r.group(1).strip()[:300] if r else '', 'link': H.unescape(link.group(1)) if link else ''})
     return out
 
 
@@ -214,6 +215,8 @@ async def _pagina(http, site, url, loja):
         c['desconto'] = c.get('desconto') or _desconto(texto) or _desconto(a.get('janela') or '')
         if a.get('regras') and not c.get('regras'):
             c['regras'] = a['regras']
+        if a.get('link') and not c.get('link'):
+            c['link'] = a['link']
     return site, loja, list(cupons.values())
 
 
@@ -240,7 +243,7 @@ async def coletar(http, lojas=None):
             if chave not in achados:
                 achados[chave] = dict(c, loja=loja, fontes=[])
             achados[chave]['fontes'].append({'nome': site, 'url': SITES[site].format(s=LOJAS[loja])})
-            for k in ('descricao', 'validade', 'desconto', 'regras'):
+            for k in ('descricao', 'validade', 'desconto', 'regras', 'link'):
                 if not achados[chave].get(k) and c.get(k):
                     achados[chave][k] = c[k]
     # o mesmo código em 3 lojas ou mais, visto só no Promobit: é da página (ex.: PROMOBIT10, AZP5), não da loja
@@ -255,6 +258,9 @@ async def coletar(http, lojas=None):
     if not any(v['paginas'] for v in por_site.values()):
         return None, 'nenhum site de cupons respondeu'
     return list(achados.values()), por_site
+
+
+CAMPOS_LINK = ('linkDestino', 'linkTipo', 'produtosLink', 'linkVisto')
 
 
 def juntar(antigos, novos, hoje_txt, lojas=None):
@@ -285,6 +291,15 @@ def juntar(antigos, novos, hoje_txt, lojas=None):
                 if n.get(k) and (not c.get(k) or c.get(k) in ('não informada', 'não informado')):
                     c[k] = n[k]
             c['categoria'] = categoria_cupom(c.get('descricao'))  # categorias foram refinadas (Games, Geral…)
+        # link do cupom (Méliuz) e os produtos da página dele (links_cupons.vincular)
+        if n.get('link'):
+            if c.get('link') != n['link']:
+                for k in CAMPOS_LINK:
+                    c.pop(k, None)
+            c['link'] = n['link']
+            for k in CAMPOS_LINK:
+                if n.get(k):
+                    c[k] = n[k]
         if n.get('regras'):
             c['regras'] = n['regras']
             if c.get('condicoes') in (None, '', 'Confira as regras no site da loja'):

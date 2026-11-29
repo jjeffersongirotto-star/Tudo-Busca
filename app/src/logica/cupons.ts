@@ -116,7 +116,7 @@ export function restricaoCupom(c: Cupom, sec: string): string {
 }
 
 export type TipoEscopo = 'item' | 'geral' | 'selecao' | 'outro' | 'fora';
-export interface Escopo { tipo: TipoEscopo; motivo?: string }
+export interface Escopo { tipo: TipoEscopo; motivo?: string; /** confirmado: o produto está na página do link do cupom */ link?: boolean }
 
 /** Escopo do cupom para um produto (ou só {secao, item}, na coluna de cupons):
  *  item → cita o próprio item · geral → não cita produto/categoria/marca · selecao → "itens selecionados" (confira)
@@ -160,7 +160,15 @@ function condicoesCupomCalc(c: Cupom): string[] {
 }
 
 const TIPO_PRODUTO = /\b(?:microfones?|mouses?|teclados?|cadeiras?|monitor(?:es)?|webcams?|mesas?|placas?\s+de\s+v[ií]deo|placas?-m[aã]e|processador(?:es)?|mem[oó]rias?|ssds?|impressoras?|roteador(?:es)?|smart\s?tvs?|notebooks?|caixas?\s+de\s+som|soundbars?)\b/;
-export function escopoCupom(c: Cupom, n: {secao?: string; item?: string; nome?: string; loja?: string; vendedor?: string; marca?: string}): Escopo {
+/** Código do produto na loja (kabum.com.br/produto/1032835 → "1032835"). */
+const codigoNaLoja = (n: {id?: string; url?: string}) => (n.url || '').match(/\/produto\/(\d+)/)?.[1] || (n.id || '').match(/kabum-(\d+)$/)?.[1] || '';
+export function escopoCupom(c: Cupom, n: {id?: string; url?: string; secao?: string; item?: string; nome?: string; loja?: string; vendedor?: string; marca?: string}): Escopo {
+  // a coleta abriu o link do cupom e anotou os produtos da página: vale só para eles (e com certeza para eles)
+  if (n.nome && c.linkTipo === 'produtos' && c.produtosLink?.length) {
+    const lista = porCupom('produtosLink', c, () => new Set(c.produtosLink));
+    return lista.has(codigoNaLoja(n)) ? {tipo: 'item', motivo: 'este produto está na página do cupom', link: true}
+      : {tipo: 'outro', motivo: `o link do cupom é de outro${lista.size > 1 ? 's' : ''} produto${lista.size > 1 ? 's' : ''}`};
+  }
   const sec = secaoDe(n), bruto = TEXTO_CUPOM(c);
   const base = porCupom<Map<string, Escopo>>('escopo', c, () => new Map());
   const chave = `${sec}|${n.item || ''}`;
@@ -365,6 +373,7 @@ export const ALTO_DESCONTO = 0.15;
 const POUCO_TEMPO = /(?:vale|v[aá]lid[oa])\s+(?:s[oó]\s+|apenas\s+)?(?:por|durante)\s+\d+\s*min|das\s+\d{1,2}\s*h(?:\d{2})?\s*(?:[àa]s?|at[eé])\s+\d{1,2}\s*h|rel[aâ]mpago/i;
 /** Desconto alto (> 15%) continua valendo, a não ser que o texto mostre um motivo para ser improvável neste produto. */
 export function irregularidadeAlto(x: CupomDoProduto): string {
+  if (x.e.link) return '';   // conferido na página do cupom
   const t = semExclusoes(TEXTO_CUPOM(x.c)).toLowerCase();
   // "monitores selecionados", "produtos específicos": mesmo citando o tipo do item, só vale para parte deles
   if (SELECAO.test(t)) return 'o cupom é só para itens selecionados ou específicos';
