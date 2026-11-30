@@ -1,4 +1,4 @@
 /** Versão do app web (carimbada por scripts/carimbar.mjs ao exportar). */
-export const VERSAO_WEB = '2026.11.29.1240-f3d42c1';
+export const VERSAO_WEB = '2026.11.30.0732-9bb9ed7';
 /** Versão que o usuário vê no app (sobe a cada atualização: 0.50, 0.51…), carimbada por scripts/carimbar.mjs. */
-export const VERSAO_APP = '0.89';
+export const VERSAO_APP = '0.90';
