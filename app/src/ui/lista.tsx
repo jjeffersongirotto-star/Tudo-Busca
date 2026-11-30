@@ -226,7 +226,7 @@ function FiltrosG({ colunas, base, tv }: { colunas: number; base: Produto[]; tv:
   const caixa = (el: React.ReactNode, k: string, cheio?: boolean) => <View key={k} style={{width: cheio && colunas <= 2 ? '100%' : w, padding: 5}}>{el}</View>;
   return (
     <View style={st.filtros} testID="filtrosG">
-      {FILTROS_G.map(x => caixa(<Select rotulo={x.rotulo} valor={f.sel[x.id] || ''} aoMudar={v => setFiltroSelG(x.id, v)}
+      {FILTROS_G.filter(x => op[x.id].length).map(x => caixa(<Select rotulo={x.rotulo} valor={f.sel[x.id] || ''} aoMudar={v => setFiltroSelG(x.id, v)}
         opcoes={[['', x.todos], ...op[x.id].map(o => [o.v, `${o.v} (${o.n})`] as const)]} />, x.id))}
       {caixa(<Select rotulo="Preço até (R$)" valor={f.gPreco} opcoes={OPCOES_G.gPreco} aoMudar={v => setFiltrosG({gPreco: v})} />, 'gPreco')}
       {tv ? caixa(<Select rotulo="Ordenar" valor={ordemG(f, true)} opcoes={OPCOES_G.gOrdemTV} aoMudar={v => setFiltrosG({gOrdemTV: v as typeof f.gOrdemTV})} />, 'gOrdemTV')
@@ -250,10 +250,12 @@ function OrdemRapida({ pc, tv }: { pc: boolean; tv: boolean }) {
     </Pressable>
   );
   return (
-    <View style={{flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: 10}} testID="ordemRapida">
-      <T style={{fontSize: 12.5, color: C.fraco}}>Do mais barato:</T>
-      {chip('cupom', '💰 com cupom')}
-      {chip('asc', '🏷️ sem cupom (preço da loja)')}
+    <View style={{paddingHorizontal: 12, paddingTop: 10, gap: 6}} testID="ordemRapida">
+      <T style={{fontSize: 12.5, color: C.fraco}}>Do mais barato para o mais caro:</T>
+      <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 8}}>
+        {chip('cupom', '💰 Com cupom')}
+        {chip('asc', '🏷️ Sem cupom (preço da loja)')}
+      </View>
     </View>
   );
 }

@@ -25,3 +25,19 @@ describe('TVs', () => {
     expect(mudarSelecao({...SELECAO_PADRAO, secao: 'games', sub: 'consoles', item: 'console-ps5'}, {sub: 'tvs'})).toEqual({secao: 'games', sub: 'tvs', item: 'tv'});
   });
 });
+
+describe('filtros das TVs', () => {
+  it('modelo = tipo de tela; tamanho e resolução à parte, em ordem', async () => {
+    const {opcoesFiltrosG, filtradosG, FILTROS_G_PADRAO} = await import('../src/logica/ofertas');
+    const tv = (id: string, pol: number, painel: string, res: string) => ({id, item: 'tv', secao: 'games', nome: id, telaPol: pol, tvPainel: painel, tvRes: res, modelo: `${pol}" ${res} ${painel}`, precoNum: 1000, original: true}) as never;
+    const l = [tv('a', 55, 'QLED', '4K'), tv('b', 32, 'LED', 'Full HD'), tv('c', 100, 'LED', '4K')];
+    const op = opcoesFiltrosG(l);
+    expect(op.gModelo.map(o => o.v)).toEqual(['LED', 'QLED']);
+    expect(op.gTamanho.map(o => o.v)).toEqual(['32"', '55"', '100"']);
+    expect(op.gRes.map(o => o.v)).toEqual(['4K', 'Full HD']);
+    expect(filtradosG(l, new Map(), {...FILTROS_G_PADRAO, sel: {gTamanho: '55"'}}).map(n => (n as {id: string}).id)).toEqual(['a']);
+    const ctl = {id: 'x', item: 'controle-ps5', secao: 'games', nome: 'Controle', modelo: 'DualSense', precoNum: 300, original: true} as never;
+    expect(filtradosG([ctl], new Map(), {...FILTROS_G_PADRAO, sel: {gTamanho: '55"'}}).length).toBe(1);
+    expect(opcoesFiltrosG([ctl]).gTamanho).toEqual([]);
+  });
+});

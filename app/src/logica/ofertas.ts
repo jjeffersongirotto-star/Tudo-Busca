@@ -1,7 +1,7 @@
 /** Games: nota de oferta = preço comparado com o preço típico (mediana) do mesmo modelo. */
 import type { Produto } from './tipos';
 import { r1 } from './formato';
-import { notaTV, cbBrutoTV } from './tv';
+import { notaTV, cbBrutoTV, ehTV } from './tv';
 
 export const OFERTA = {fator: 2.5, minimoAnuncios: 3};   // 20% abaixo do típico = 100; no típico = 50; 20% acima = 0
 export const grupoG = (n: Produto) => `${n.item}|${n.grupo || (n.original ? n.modelo : 'Compatível (outra marca)')}`;
@@ -29,9 +29,15 @@ export function calcularOfertas(jogos: Produto[]): {ref: Record<string, RefG>; n
   return {ref, notas};
 }
 
-export type FiltroGId = 'gModelo' | 'gMarca' | 'gLoja';
-export const FILTROS_G: {id: FiltroGId; rotulo: string; fn: (n: Produto) => string; todos: string}[] = [
-  {id: 'gModelo', rotulo: 'Modelo', fn: n => n.modelo || 'Não identificado', todos: 'Todos'},
+export type FiltroGId = 'gModelo' | 'gTamanho' | 'gRes' | 'gMarca' | 'gLoja';
+const polegadas = (n: Produto) => Number(n.telaPol) || 0;
+const ordemRes = (r: string) => { const i = ['8K', '4K', 'Full HD', 'HD'].indexOf(r); return i < 0 ? 99 : i; };   // "Não informada" por último
+/** Filtros dos games. Nas TVs: Modelo = tipo de tela (LED, QLED, OLED…), e Tamanho/Resolução à parte (só aparecem nas TVs). */
+export const FILTROS_G: {id: FiltroGId; rotulo: string; fn: (n: Produto) => string; todos: string; ordem?: (a: string, b: string) => number}[] = [
+  {id: 'gModelo', rotulo: 'Modelo', fn: n => ehTV(n) ? n.tvPainel || 'LED' : n.modelo || 'Não identificado', todos: 'Todos'},
+  {id: 'gTamanho', rotulo: 'Tamanho', fn: n => ehTV(n) && polegadas(n) ? `${polegadas(n)}"` : '', todos: 'Todos', ordem: (a, b) => parseFloat(a) - parseFloat(b)},
+  {id: 'gRes', rotulo: 'Resolução', fn: n => ehTV(n) ? n.tvRes || 'Não informada' : '', todos: 'Todas',
+    ordem: (a, b) => ordemRes(a) - ordemRes(b)},
   {id: 'gMarca', rotulo: 'Marca', fn: n => n.marca || 'Sem marca conhecida', todos: 'Todas'},
   {id: 'gLoja', rotulo: 'Loja', fn: n => n.loja || '', todos: 'Todas'},
 ];
@@ -55,14 +61,15 @@ export const ordemG = (e: EstadoFiltrosG, tv = false): OrdemG => tv
 export function opcoesFiltrosG(base: Produto[]): Record<FiltroGId, {v: string; n: number}[]> {
   const out = {} as Record<FiltroGId, {v: string; n: number}[]>;
   for (const f of FILTROS_G) {
-    const vals = [...new Set(base.map(f.fn).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const vals = [...new Set(base.map(f.fn).filter(Boolean))].sort(f.ordem || ((a, b) => a.localeCompare(b, 'pt-BR')));
     out[f.id] = vals.map(v => ({v, n: base.filter(n => f.fn(n) === v).length}));
   }
   return out;
 }
 
 export function filtradosG(produtos: Produto[], notas: Map<string, NotaG>, e: EstadoFiltrosG, precoCupom?: (n: Produto) => number): Produto[] {
-  let l = produtos.filter(n => FILTROS_G.every(f => !e.sel[f.id] || f.fn(n) === e.sel[f.id]));
+  // Tamanho/Resolução só existem nas TVs: escolhidos lá, não esvaziam a lista ao voltar para controles ou consoles
+  let l = produtos.filter(n => FILTROS_G.every(f => !e.sel[f.id] || f.fn(n) === e.sel[f.id] || (!f.fn(n) && (f.id === 'gTamanho' || f.id === 'gRes'))));
   const preco = +e.gPreco || 0;
   if (preco) l = l.filter(n => n.precoNum != null && n.precoNum <= preco);
   if (e.gOriginal) l = l.filter(n => n.original);
