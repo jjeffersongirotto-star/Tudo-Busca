@@ -9,6 +9,15 @@ services:
     buildCommand: pip install -r servidor/requirements.txt
     startCommand: cd servidor && uvicorn app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
+    # só recompila quando muda algo que o servidor usa (mudanças só do app não gastam os minutos de build do plano grátis).
+    # web-novo/ (app na web em /novo) fica de fora de propósito: entra na próxima publicação do servidor.
+    buildFilter:
+      paths:
+        - servidor/**
+        - dados/**
+        - web/**
+        - cupons-dell.html
+        - render.yaml
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
