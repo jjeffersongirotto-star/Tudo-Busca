@@ -385,7 +385,8 @@ def saude():
 
 @app.on_event('startup')
 async def iniciar():
-    keepalive.iniciar()  # ping na URL pública a cada ~10 min, para o Render não dormir
+    # nas janelas de atualização (8-9, 12-13, 16-17, 20-21 de Brasília) fica acordado e roda uma coleta
+    keepalive.iniciar(ao_abrir=lambda: asyncio.get_running_loop().create_task(coletar()))
     asyncio.get_running_loop().create_task(sincronizar_github(forcar=True))  # recupera dados e banco da coleta do GitHub
     if os.environ.get('COLETAR_AO_INICIAR') == '1':
         asyncio.get_running_loop().create_task(coletar())

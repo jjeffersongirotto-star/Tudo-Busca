@@ -1,12 +1,13 @@
 name: Manter servidor acordado
 
-# Reserva: o app já faz ping em si mesmo a cada 10 min (servidor/keepalive.py).
-# Este workflow tenta acordar o Render se ele mesmo assim dormir.
-# O cron do GitHub às vezes não dispara em repositórios pouco ativos; o
-# workflow_dispatch serve para rodar na mão.
+# Acorda o Render só no começo das janelas de atualização (horário de Brasília):
+# 8-9, 12-13, 16-17 e 20-21 (= 11, 15, 19 e 23 h UTC). Dentro da janela o próprio servidor
+# se mantém acordado (servidor/keepalive.py) e roda uma coleta; fora delas o Render dorme,
+# para não gastar as 750 h/mês grátis da conta. Repetir a cada 15 min na janela cobre os
+# atrasos do cron do GitHub. workflow_dispatch serve para acordar na mão.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "2,17,32,47 11,15,19,23 * * *"
   workflow_dispatch:
 
 jobs:

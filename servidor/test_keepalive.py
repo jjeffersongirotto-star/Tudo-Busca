@@ -1,5 +1,6 @@
 """Testes do ping que mantém o Render acordado (não sobe o servidor)."""
 import unittest
+from datetime import datetime, timezone
 
 import keepalive
 
@@ -30,6 +31,18 @@ class TesteKeepalive(unittest.TestCase):
         self.assertEqual(keepalive._int_env('KEEPALIVE_INTERVALO', 600, {}), 600)
         self.assertEqual(keepalive._int_env('KEEPALIVE_INTERVALO', 600, {'KEEPALIVE_INTERVALO': 'abc'}), 600)
         self.assertEqual(keepalive._int_env('KEEPALIVE_ESPERA', 60, {'KEEPALIVE_ESPERA': '45'}), 45)
+
+    def test_janelas_padrao(self):
+        self.assertEqual(keepalive.janelas({}), [(8, 9), (12, 13), (16, 17), (20, 21)])
+        self.assertEqual(keepalive.janelas({'KEEPALIVE_JANELAS': '7-8, x, 9-5'}), [(7, 8)])
+
+    def test_janela_em_horario_de_brasilia(self):
+        utc = lambda h, m=0: datetime(2026, 12, 8, h, m, tzinfo=timezone.utc)
+        self.assertEqual(keepalive.janela_atual(utc(11, 0), {}), (8, 9))     # 8:00 Brasília
+        self.assertEqual(keepalive.janela_atual(utc(11, 59), {}), (8, 9))
+        self.assertIsNone(keepalive.janela_atual(utc(12, 0), {}))            # 9:00
+        self.assertEqual(keepalive.janela_atual(utc(23, 30), {}), (20, 21))  # 20:30
+        self.assertIsNone(keepalive.janela_atual(utc(3, 0), {}))             # meia-noite
 
 
 if __name__ == '__main__':
