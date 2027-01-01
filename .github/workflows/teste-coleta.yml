@@ -20,7 +20,13 @@ jobs:
         working-directory: servidor
         env:
           DIAG_CUPONS: "1"
-        run: python -m coleta.orquestrador ../dados/dados.json /tmp/coleta.json
+        run: |
+          mkdir -p /tmp/base && git fetch -q --depth 1 origin dados-coleta && git show FETCH_HEAD:dados.json > /tmp/base/dados.json && git show FETCH_HEAD:banco.json > /tmp/base/banco.json
+          python -m coleta.orquestrador /tmp/base/dados.json /tmp/coleta.json 2>&1 | tee /tmp/coleta.log &
+          sleep 2; P=$(pgrep -f "coleta.orquestrador" | head -1)
+          while kill -0 $P 2>/dev/null; do echo "MEM $(date -u +%H:%M:%S) $(awk '/VmRSS/{print $2}' /proc/$P/status) kB"; sleep 1; done
+          wait
+          grep -h VmHWM /proc/self/status || true
       - name: Atualizar dados iniciais no branch de trabalho
         if: github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'ccr-')
         run: |
