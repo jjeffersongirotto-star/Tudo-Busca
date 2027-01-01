@@ -21,6 +21,8 @@ jobs:
         env:
           DIAG_CUPONS: "1"
         run: |
+          mkdir -p /tmp/base && git fetch -q --depth 1 origin dados-coleta && git show FETCH_HEAD:dados.json > /tmp/base/dados.json && git show FETCH_HEAD:banco.json > /tmp/base/banco.json
+          python diag_memoria.py /tmp/base/dados.json 2>&1 | grep -E "^(PICO|BASE|FIM|  )"
           # TEMPORÁRIO: servidor de verdade, coleta pelo /api/atualizar, memória e tempo de resposta do /healthz
           KEEPALIVE=0 PASTA_DADOS=/tmp/srv python -m uvicorn app:app --port 8000 > /tmp/srv.log 2>&1 &
           sleep 3; P=$(pgrep -f "uvicorn app:app" | head -1)
