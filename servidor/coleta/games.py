@@ -24,6 +24,9 @@ log = logging.getLogger('coleta')
 LIMITE_LOJA = 120        # segundos por loja
 MAX_POR_LOJA = 60        # anúncios por loja E POR ITEM (os mais baratos dos originais + os mais baratos dos compatíveis)
 MAX_ZOOM = 120           # Zoom/Buscapé mostra ofertas de várias lojas (Magalu, Casas Bahia, Amazon…): limite maior
+BUSCAS_POR_LOJA = 3      # buscas de uma loja em andamento ao mesmo tempo. O cliente HTTP já só deixa 3 pedidos por site,
+                         # então não fica mais lento; sem este limite dezenas de buscas ficavam esperando a vez segurando a
+                         # página anterior (2-3 MB cada, mais o JSON dela) e a coleta passava dos 512 MB do Render gratuito.
 # itens com limite próprio (ITENS[item]['max_loja']): TVs = 120 em todas as lojas
 
 
@@ -41,11 +44,13 @@ async def kabum(http, termo):
         html = await http.get(f'https://www.kabum.com.br/busca/{_slug(termo)}?page_number={pagina}&page_size=100&facet_filters=&sort=most_searched',
                               tentativas=2)
         nd = next_data(html) if html else None
+        html = None   # solta a página (2-3 MB) antes do próximo pedido
         if not nd:
             break
         algum = True
         antes = len(vistos)
-        for p in kabum_mod._produtos(nd):
+        prods, nd = kabum_mod._produtos(nd), None
+        for p in prods:
             code = str(p.get('code') or '')
             if not code or code in vistos:
                 continue
@@ -82,11 +87,13 @@ async def zoom(http, termo):
         for pagina in range(1, ZOOM_PAGINAS + 1):
             html = await http.get(f'https://{site}/search?q={quote(termo)}' + (f'&page={pagina}' if pagina > 1 else ''))
             nd = next_data(html) if html else None
+            html = None   # solta a página antes do próximo pedido
             if not nd:
                 break
             algum = True
             antes = len(vistos)
-            for h in zoom_mod._hits(nd):
+            hits, nd = zoom_mod._hits(nd), None
+            for h in hits:
                 best = h.get('bestOffer') if isinstance(h.get('bestOffer'), dict) else {}
                 oid = str(best.get('id') or re.sub(r'\D', '', str(h.get('objectId') or h.get('objectID') or '')))
                 if not oid:
@@ -305,11 +312,13 @@ async def coletar(http, anteriores, status, hoje_txt, data_ant, secoes=('games',
         st[f'{rotulo}: {nome}'] = {'estado': 'buscando'}
         t0 = time.time()
         achados, respondeu = {}, False
+        vez = asyncio.Semaphore(BUSCAS_POR_LOJA)
 
         async def busca(item, cfg, termo):
             """Uma busca, com o próprio tempo limite: uma busca lenta não derruba as outras da loja."""
             try:
-                return item, cfg, await asyncio.wait_for(fn(http, termo), LIMITE_LOJA)
+                async with vez:   # o tempo limite conta a partir de quando a busca começa de fato
+                    return item, cfg, await asyncio.wait_for(fn(http, termo), LIMITE_LOJA)
             except asyncio.TimeoutError:
                 log.warning('games %s: "%s" demorou demais', nome, termo)
             except Exception:

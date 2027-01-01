@@ -9,6 +9,8 @@ GET  /api/versao    versão da página no servidor e do app (Android/Windows) ma
 GET  /baixar        baixa a página (com dados embutidos) para usar como arquivo
 """
 import asyncio
+import ctypes
+import gc
 import json
 import logging
 import os
@@ -91,25 +93,51 @@ async def sincronizar_github(forcar=False):
         async with httpx.AsyncClient(timeout=20, headers={'User-Agent': 'tudo-busca'}) as c:
             t = f'?t={int(time.time() // 300)}'
             rd, rb = await asyncio.gather(c.get(f'{COLETA_GITHUB}/dados.json{t}'), c.get(f'{COLETA_GITHUB}/banco.json{t}'))
-        if rb.status_code == 200:
-            n = BANCO.mesclar(rb.json())
-            if n:
-                BANCO.salvar()
-            log.info('banco do GitHub juntado: %d produtos novos/atualizados (%s)', n, BANCO.resumo())
-        if rd.status_code != 200:
-            log.info('coleta do GitHub ainda não publicada (HTTP %s)', rd.status_code)
-            return
-        gh = rd.json()
-        try:
-            atual = carregar()
-        except RuntimeError:
-            atual = None
-        qg, qa = _quando(gh), _quando(atual)
-        if gh.get('produtos') and qg and (qa is None or qg > qa):
-            salvar(gh)
-            log.info('dados da coleta do GitHub adotados (%s; os do servidor eram de %s)', qg, qa)
+        # ler e juntar ~12 MB de JSON é trabalho pesado: fica numa thread, para o servidor seguir respondendo
+        await asyncio.to_thread(_adotar_github, rd, rb)
     except Exception as e:  # sem GitHub, segue com o que tem
         log.warning('sincronização com a coleta do GitHub falhou: %s', e)
+    finally:
+        liberar_memoria()
+
+
+def _adotar_github(rd, rb):
+    if rb.status_code == 200:
+        n = BANCO.mesclar(rb.json())
+        if n:
+            BANCO.salvar()
+        log.info('banco do GitHub juntado: %d produtos novos/atualizados (%s)', n, BANCO.resumo())
+    if rd.status_code != 200:
+        log.info('coleta do GitHub ainda não publicada (HTTP %s)', rd.status_code)
+        return
+    gh = rd.json()
+    try:
+        atual = carregar()
+    except RuntimeError:
+        atual = None
+    qg, qa = _quando(gh), _quando(atual)
+    if gh.get('produtos') and qg and (qa is None or qg > qa):
+        salvar(gh)
+        log.info('dados da coleta do GitHub adotados (%s; os do servidor eram de %s)', qg, qa)
+
+
+def liberar_memoria():
+    """Devolve ao sistema a memória que sobrou de uma coleta (o Python guarda para reusar; no Render gratuito o limite
+    é 512 MB e o que fica guardado soma com a próxima coleta)."""
+    gc.collect()
+    try:
+        ctypes.CDLL('libc.so.6').malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+def _coletar_em_thread(categoria, estado):
+    """A coleta roda numa thread com o próprio loop: o processamento (milhares de produtos, páginas de vários MB) não
+    trava o loop principal, que continua respondendo ao /healthz do Render (sem resposta em 5 s o Render reinicia)."""
+    novo, resumo = asyncio.run(orquestrador.executar(carregar(), estado, banco=BANCO, categoria=categoria))
+    salvar(novo)
+    BANCO.salvar()
+    return resumo
 
 
 async def coletar(categoria='todas'):
@@ -119,9 +147,7 @@ async def coletar(categoria='todas'):
         estado.update(fila=False, inicio=time.time())
         await sincronizar_github()  # parte da coleta agendada mais recente (KaBuM!/Amazon vêm dela)
         try:
-            novo, resumo = await orquestrador.executar(carregar(), estado, banco=BANCO, categoria=categoria)
-            salvar(novo)
-            BANCO.salvar()
+            resumo = await asyncio.to_thread(_coletar_em_thread, categoria, estado)
             estado.update(estado='concluido', resumo={k: v for k, v in resumo.items() if k != 'idsNovos'})
             log.info('coleta (%s) concluída: %s', categoria, {k: v for k, v in resumo.items() if k not in ('fontes', 'idsNovos')})
         except Exception as e:
@@ -129,11 +155,13 @@ async def coletar(categoria='todas'):
             estado.update(estado='erro', erro=str(e)[:300])
         finally:
             estado['fim'] = time.time()
+            liberar_memoria()
 
 
 def _status(categoria='todas'):
     e = estados[categoria]
     s = {k: e.get(k) for k in ('estado', 'inicio', 'fim', 'fontes', 'resumo', 'erro', 'fila')}
+    s['fontes'] = dict(s['fontes'] or {})   # cópia: a coleta roda em outra thread e pode acrescentar fontes enquanto isso
     s['categoria'] = categoria
     s['agora'] = time.time()
     s['categorias'] = {c: {'estado': v['estado'], 'fim': v['fim']} for c, v in estados.items()}

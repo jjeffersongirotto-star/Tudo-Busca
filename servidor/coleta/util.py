@@ -43,11 +43,16 @@ def reais(v):
 
 def next_data(html):
     """JSON do <script id="__NEXT_DATA__"> (Next.js), ou None."""
-    m = re.search(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-    if not m:
+    # busca com find (bem mais leve que regex em páginas de vários MB, que travava o servidor no plano gratuito)
+    i = html.find('id="__NEXT_DATA__"')
+    if i < 0:
+        return None
+    i = html.find('>', i)
+    j = html.find('</script>', i)
+    if i < 0 or j < 0 or html.rfind('<script', 0, i) < 0:
         return None
     try:
-        return json.loads(m.group(1))
+        return json.loads(html[i + 1:j])
     except ValueError:
         return None
 
