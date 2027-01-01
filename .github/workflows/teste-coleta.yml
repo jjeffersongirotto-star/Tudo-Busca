@@ -20,27 +20,7 @@ jobs:
         working-directory: servidor
         env:
           DIAG_CUPONS: "1"
-        run: |
-          mkdir -p /tmp/base && git fetch -q --depth 1 origin dados-coleta && git show FETCH_HEAD:dados.json > /tmp/base/dados.json && git show FETCH_HEAD:banco.json > /tmp/base/banco.json
-          python diag_memoria.py /tmp/base/dados.json 2>&1 | grep -E "^(PICO|BASE|FIM|  )"
-          # TEMPORÁRIO: servidor de verdade, coleta pelo /api/atualizar, memória e tempo de resposta do /healthz
-          KEEPALIVE=0 PASTA_DADOS=/tmp/srv python -m uvicorn app:app --port 8000 > /tmp/srv.log 2>&1 &
-          sleep 3; P=$(pgrep -f "uvicorn app:app" | head -1)
-          for i in $(seq 1 60); do curl -s localhost:8000/healthz >/dev/null && break; sleep 1; done
-          sleep 20; echo "MEM depois de ligar: $(awk '/VmRSS/{print $2}' /proc/$P/status) kB"
-          curl -s -X POST localhost:8000/api/atualizar >/dev/null
-          pior=0
-          for i in $(seq 1 400); do
-            t=$(curl -s -o /dev/null -w "%{time_total}" --max-time 30 localhost:8000/healthz)
-            m=$(awk '/VmRSS/{print $2}' /proc/$P/status)
-            echo "MEM $(date -u +%H:%M:%S) $m kB healthz ${t}s"
-            e=$(curl -s --max-time 30 localhost:8000/api/status | python -c "import json,sys;print(json.load(sys.stdin)['estado'])")
-            [ "$e" = concluido -o "$e" = erro ] && break
-            sleep 1
-          done
-          echo "ESTADO $e"; echo "MEM depois: $(awk '/VmRSS/{print $2}' /proc/$P/status) kB  pico: $(awk '/VmHWM/{print $2}' /proc/$P/status) kB"
-          grep -E "concluída|falhou:|Traceback|Error" /tmp/srv.log | grep -v "falha https" | tail -20
-          python -m coleta.orquestrador ../dados/dados.json /tmp/coleta.json > /dev/null 2>&1 || true
+        run: python -m coleta.orquestrador ../dados/dados.json /tmp/coleta.json
       - name: Atualizar dados iniciais no branch de trabalho
         if: github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'ccr-')
         run: |
