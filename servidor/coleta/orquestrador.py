@@ -56,8 +56,24 @@ def _pontos_info(n):
     return sum(1 for k in ('cpuFamilia', 'ramGB', 'armazGB', 'gpuModelo', 'precoNum', 'imagem') if n.get(k))
 
 
+DIAS_SEM_CONFIRMACAO = 45   # cupom sem validade, visto só num post antigo: depois disso deixa de contar como ativo
+
+
+def _visto_em(c):
+    """Data mais recente em que o cupom foi visto na fonte ("Visto em 08/10/2026 13:37" nos cupons de posts), ou None."""
+    datas = []
+    for t in (c.get('validade'), c.get('status'), c.get('descricao'), c.get('condicoes')):
+        for d, m, y in re.findall(r'visto\s+em\s+(\d{1,2})/(\d{1,2})/(\d{4})', t or '', re.I):
+            try:
+                datas.append(date(int(y), int(m), int(d)))
+            except ValueError:
+                pass
+    return max(datas) if datas else None
+
+
 def _cupons(cupons, hoje):
-    """Cupom com validade vencida deixa de aparecer (ativo=false)."""
+    """Cupom com validade vencida deixa de aparecer (ativo=false). Cupom sem validade que a coleta não reconfirma (veio de um
+    post no X/Telegram, sem "coletado") e cuja última vez visto foi há mais de DIAS_SEM_CONFIRMACAO dias também sai."""
     out = []
     for c in cupons:
         c = dict(c)
@@ -89,6 +105,12 @@ def _cupons(cupons, hoje):
             if (y, mth, d) < (hoje.year, hoje.month, hoje.day):
                 c['ativo'] = False
                 c['status'] = f'Provavelmente expirado – validade {d:02d}/{mth:02d}/{y} já passou'
+        elif not datas and not c.get('coletado') and c.get('ativo') is not False:
+            visto = _visto_em(c)
+            if visto and (date(hoje.year, hoje.month, hoje.day) - visto).days > DIAS_SEM_CONFIRMACAO:
+                c['ativo'] = False
+                c['status'] = (f'Sem confirmação recente – visto pela última vez em {visto:%d/%m/%Y} num post, sem validade informada; '
+                               'provavelmente expirou')
         out.append(c)
     return out
 

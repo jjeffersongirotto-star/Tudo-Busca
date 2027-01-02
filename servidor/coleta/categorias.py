@@ -13,9 +13,20 @@ Para incluir um tipo novo de produto basta acrescentar um item em ITENS com:
   - preco_min / preco_max: faixa plausível (fora dela o anúncio é descartado: peça, capa, erro de preço).
 """
 import re
+from urllib.parse import urlsplit
 
 RUIM = re.compile(r'\busad[oa]s?\b|recondicionad|seminov|semi-nov|vitrine|open\s*box|mostru[aá]rio|defeito|com\s+defeito|retirada\s+de\s+pe[cç]as'
-                  r'|\bpe[cç]as?\b|replica|r[eé]plica', re.I)
+                  r'|\bpe[cç]as?\b|replica|r[eé]plica'
+                  # console/controle alterado (desbloqueio de sistema) ou que não é novo de fábrica ("Novo com caixa aberta" do Mercado Livre)
+                  r'|destravad|desbloquead|\brefurb|caixa\s+aberta', re.I)
+# a condição às vezes só aparece no endereço do anúncio (Mercado Livre: "/refurbished-gaming-console-nintendo-switch-lite…",
+# "/nintendo-switch-neon-62-excelente-recondicionado/p/…"). Vale para todos os itens (TVs e peças também).
+_RUIM_URL = re.compile(r'(?<![a-z])(?:recondicionad[oa]s?|refurbished|refurb|seminov[oa]s?|semi-nov[oa]s?|usad[oa]s?|caixa-aberta|open-?box|'
+                       r'vitrine|mostruario)(?![a-z])', re.I)
+# só nos games (em peças "desbloqueado" é o processador com multiplicador livre)
+_RUIM_URL_GAMES = re.compile(r'(?<![a-z])(?:destravad[oa]s?|desbloquead[oa]s?)(?![a-z])', re.I)
+# carcaça/capa de controle ("Controlador ExtremeRate PS5 Edge com acabamento decorativo rosa"): é acessório, não controle
+_CARCACA = re.compile(r'carca[cç]a|faceplate|\bshell\b|\bhousing\b|acabamento\s+decorativ|decorative\s+trim|extreme\s?rate|capa\s+frontal', re.I)
 
 # ---------- Controles de PS5 ----------
 _PS5 = re.compile(r'\bps\s?-?5\b|playstation\s*5|playstation®\s*5|dual\s?sense', re.I)
@@ -28,7 +39,7 @@ _ACESSORIO = re.compile(
     r'adaptador|receptor|volante|faceplate|shell|carca[cç]a|xb10|\d+\s*(?:pcs|p[cç]s)\b)', re.I)
 _PECA = re.compile(r'reparo|reposi[cç][aã]o|substitui[cç][aã]o|pe[cç]a\s+de|m[oó]dulo\s+(?:stick|anal)|cabo\s+flex|capas?\s+(?:de|para)\s+(?:joystick|anal|stick|polegar)'
                    r'|grips?\s+para\s+(?:thumb|anal|joystick)|thumbstick\s+caps|kit\s+de\s+bot|placa\s+(?:m[aã]e|de\s+circuito)|carca[cç]a|faceplate|'
-                   r'\bshell\b|charger|charging|\bpara\s+(?:o\s+|a\s+)?(?:controle\s+)?dual\s?sense\b|skin\s+(?:para|de)|adesivo|pel[ií]cula|suporte\s+(?:de\s+)?(?:parede|mesa|controle)|carregador\s+(?:duplo|para)|'
+                   r'\bshell\b|\bhousing\b|acabamento\s+decorativ|decorative\s+trim|extreme\s?rate|capa\s+frontal|charger|charging|\bpara\s+(?:o\s+|a\s+)?(?:controle\s+)?dual\s?sense\b|skin\s+(?:para|de)|adesivo|pel[ií]cula|suporte\s+(?:de\s+)?(?:parede|mesa|controle)|carregador\s+(?:duplo|para)|'
                    r'base\s+(?:de\s+)?carregamento\s+(?:dupla|para)|esta[cç][aã]o\s+de\s+carga|\bsem\s+controle\b|apenas\s+(?:a\s+)?(?:capa|caixa)|'
                    # kits de acessórios ("Kit Proteção Controle 11 em 1 … Case Cabo Estojo"): o controle não vem junto
                    r'kit\s+(?:de\s+)?(?:prote[cç][aã]o|acess[oó]rios?|viagem|transporte|limpeza)|\b\d{1,2}\s*em\s*1\b(?=.*\b(?:case|estojo|capa|cabo|grips?|pel[ií]cula|protetor|bolsa)\b)', re.I)
@@ -278,7 +289,8 @@ def classificar_controle_switch(nome):
 # ---------- Outros acessórios (headset, carregador, capa, suporte, cartão, VR…) ----------
 _TIPOS_ACESSORIO = [
     # capa/bolsa primeiro: "Bolsa para Switch, Steam Deck e PlayStation Portal" é bolsa
-    ('Capa / case', r'\bcapa\b|\bcase\b|estojo|bolsa|mochila|\bskin\b|pel[ií]cula|protetor|faceplate|\btampas?\s+(?:do\s+)?(?:console|ps\s?5|playstation)'),
+    ('Capa / case', r'\bcapa\b|\bcase\b|estojo|bolsa|mochila|\bskin\b|pel[ií]cula|protetor|faceplate|\btampas?\s+(?:do\s+)?(?:console|ps\s?5|playstation)|'
+                    r'carca[cç]a|\bshell\b|\bhousing\b|acabamento\s+decorativ|decorative\s+trim|extreme\s?rate'),
     ('PlayStation Portal', r'playstation\s+portal|\bportal\s+remote'),
     ('PlayStation VR2', r'\bvr\s?2\b|realidade\s+virtual|[oó]culos\s+vr'),
     ('Leitor de disco', r'leitor\s+de\s+(?:disco|m[ií]dia)|unidade\s+de\s+disco|disc\s+drive'),
@@ -301,7 +313,8 @@ def _acessorio(nome, plataforma, outros):
     if not n or RUIM.search(n) or not plataforma.search(n):
         return None
     # console, controle e jogo têm cards próprios
-    if re.search(r'^\s*(?:console|jogo|game)\b', n, re.I) or re.search(r'^\s*(?:controle|joy[\s-]?con|dual\s?sense|dual\s?shock)\b', n, re.I):
+    if re.search(r'^\s*(?:console|jogo|game)\b', n, re.I) or (re.search(r'^\s*(?:controle|joy[\s-]?con|dual\s?sense|dual\s?shock)\b', n, re.I)
+                                                              and not _CARCACA.search(n)):
         return None
     o = outros.search(n)
     if o and o.start() < plataforma.search(n).start():
@@ -385,13 +398,22 @@ MIN_MODELO = {'PS5 Pro': 4000, 'PS5 Digital': 2500, 'PS5 Mídia física': 3000, 
 # Computadores › Acessórios (peças: SSD, memória, placa-mãe…): mesmos lojas e regras, seção "pecas"
 from .pecas import ITENS as _PECAS  # noqa: E402
 from .tvs import ITENS as _TVS  # noqa: E402
+_ITENS_GAMES = frozenset(ITENS)   # consoles, controles e acessórios (sem TVs e peças)
 ITENS.update(_PECAS)
 ITENS.update(_TVS)   # Games › TVs
 
 
-def classificar(item, nome, preco=None):
-    """Campos do item para o anúncio (ou None se não for desse item / preço fora da faixa)."""
+def _condicao_ruim(item, url):
+    """O endereço do anúncio diz que não é novo (recondicionado, usado, caixa aberta…) ou, nos games, destravado."""
+    caminho = urlsplit(url or '').path
+    return bool(_RUIM_URL.search(caminho) or (item in _ITENS_GAMES and _RUIM_URL_GAMES.search(caminho)))
+
+
+def classificar(item, nome, preco=None, url=''):
+    """Campos do item para o anúncio (ou None se não for desse item / preço fora da faixa / não é novo)."""
     cfg = ITENS[item]
+    if _condicao_ruim(item, url):
+        return None
     r = cfg['classificar'](nome)
     if r is None:
         return None
@@ -405,3 +427,20 @@ def classificar(item, nome, preco=None):
     if item == 'controle-ps5' and r.get('original') and preco is not None and preco < 200:
         return None
     return r
+
+
+# carcaça/capa de controle encontrada na busca de controles vai para "Outros acessórios" da mesma plataforma
+DESVIO_CARCACA = {'controle-ps5': 'acessorio-ps', 'controle-ps4': 'acessorio-ps', 'controle-xbox': 'acessorio-xbox',
+                  'controle-switch': 'acessorio-switch'}
+
+
+def classificar_item(item, nome, preco=None, url=''):
+    """Como classificar(), mas devolve (item, campos): a carcaça de controle (ex.: ExtremeRate) que aparece na busca de
+    controles não é controle; passa a ser classificada no item de acessórios da plataforma. (item, None) se não entrar."""
+    r = classificar(item, nome, preco, url)
+    if r is None and item in DESVIO_CARCACA and _CARCACA.search(nome or ''):
+        outro = DESVIO_CARCACA[item]
+        r2 = classificar(outro, nome, preco, url)
+        if r2 is not None:
+            return outro, r2
+    return item, r

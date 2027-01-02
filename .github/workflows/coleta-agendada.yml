@@ -10,6 +10,11 @@ on:
     # O GitHub pode atrasar execuções agendadas em horários de muito uso; a coleta leva poucos minutos.
     - cron: '7,37 * * * *'
   workflow_dispatch:
+    inputs:
+      forcar:
+        description: 'Publicar mesmo se a trava apontar queda grande de produtos/cupons (JSON inválido ou sem produtos continua barrado)'
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -38,7 +43,22 @@ jobs:
       - name: Coletar (todas as lojas e categorias)
         working-directory: servidor
         run: python -m coleta.orquestrador /tmp/base/dados.json /tmp/base/novo.json
+      - name: Conferir antes de publicar (JSON válido; produtos e cupons ativos sem queda grande)
+        # JSON inválido/vazio/sem produtos: o passo falha e nada é publicado. Queda grande: o passo NÃO falha (sem e-mail a
+        # cada 30 min), só deixa um aviso e publicar=false; a versão anterior continua no ar. Execução manual com
+        # "forcar" marcado publica mesmo com a queda (servidor/coleta/checar_publicacao.py)
+        id: checar
+        working-directory: servidor
+        env:
+          FORCAR: ${{ github.event_name == 'workflow_dispatch' && inputs.forcar && 'sim' || 'nao' }}
+        run: |
+          if [ "$FORCAR" = sim ]; then
+            python -m coleta.checar_publicacao /tmp/base/dados.json /tmp/base/novo.json --forcar
+          else
+            python -m coleta.checar_publicacao /tmp/base/dados.json /tmp/base/novo.json
+          fi
       - name: Publicar no ramo dados-coleta
+        if: steps.checar.outputs.publicar == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
