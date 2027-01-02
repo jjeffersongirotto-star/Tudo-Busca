@@ -65,11 +65,14 @@ def checar(base, novo, hoje=None):
     return problemas
 
 
-def _saida(publicar):
+def _saida(publicar, motivo=''):
+    """Grava publicar=true/false e motivo=<uma linha> em $GITHUB_OUTPUT (o passo seguinte abre/fecha o aviso no GitHub)."""
     caminho = os.environ.get('GITHUB_OUTPUT')
     if caminho:
+        motivo = ' '.join(str(motivo).split())[:500]
         with open(caminho, 'a', encoding='utf-8') as f:
             f.write(f'publicar={"true" if publicar else "false"}\n')
+            f.write(f'motivo={motivo}\n')
 
 
 def main(argv, hoje=None):
@@ -82,12 +85,12 @@ def main(argv, hoje=None):
         novo = _ler(argv[2])
     except (OSError, ValueError) as e:
         print(f'::error::NÃO PUBLICADO: o novo dados.json é inválido ou não existe ({e}). A versão anterior continua no ar.')
-        _saida(False)
+        _saida(False, f'o arquivo da coleta nova é inválido ou não existe ({e})')
         return 1
     erro = fatal(novo)
     if erro:
         print(f'::error::NÃO PUBLICADO: {erro}. A versão anterior continua no ar.')
-        _saida(False)
+        _saida(False, erro)
         return 1
     try:
         base = _ler(argv[1])
@@ -102,13 +105,13 @@ def main(argv, hoje=None):
     if problemas and not forcar:
         print('::warning::NÃO PUBLICADO: ' + '; '.join(problemas) + '. A versão anterior continua no ar. '
               'Para publicar assim mesmo: Actions > Coleta agendada > Run workflow com "forcar" marcado.')
-        _saida(False)
+        _saida(False, '; '.join(problemas))
         return 0
     if problemas:
         print('::warning::PUBLICADO À FORÇA (forcar=true) apesar de: ' + '; '.join(problemas) + '.')
     else:
         print('ok: pode publicar')
-    _saida(True)
+    _saida(True, ('publicado à força apesar de: ' + '; '.join(problemas)) if problemas else '')
     return 0
 
 
