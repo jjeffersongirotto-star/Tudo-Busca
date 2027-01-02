@@ -84,4 +84,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           PUBLICOU: ${{ steps.checar.outputs.publicar == 'true' && steps.publicar.outcome == 'success' }}
           MOTIVO: ${{ steps.checar.outputs.publicar == 'true' && 'o envio para o ramo dados-coleta falhou' || steps.checar.outputs.motivo }}
-        run: bash .github/scripts/aviso-coleta.sh
+        # o passo "Publicar" esvazia a pasta (checkout --orphan + git rm), então o script é lido do commit, não do disco
+        run: |
+          git show "$GITHUB_SHA:.github/scripts/aviso-coleta.sh" > "$RUNNER_TEMP/aviso-coleta.sh"
+          bash "$RUNNER_TEMP/aviso-coleta.sh"
