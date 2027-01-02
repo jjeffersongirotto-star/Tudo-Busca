@@ -243,18 +243,26 @@ class TesteChecarPublicacao(unittest.TestCase):
                     os.environ.pop('GITHUB_OUTPUT')
                 else:
                     os.environ['GITHUB_OUTPUT'] = antes
-            return codigo, (saida.read_text() if saida.exists() else '')
+            texto = saida.read_text() if saida.exists() else ''
+            linhas = dict(l.split('=', 1) for l in texto.splitlines())
+            self.ultimo_motivo = linhas.get('motivo')
+            return codigo, f"publicar={linhas['publicar']}\n" if 'publicar' in linhas else ''
 
     def test_bloqueio_nao_falha_o_passo_e_forcar_publica(self):
         base, caiu = self.dados(1000, 700), self.dados(600, 700)
         self.assertEqual(self._rodar(base, caiu), (0, 'publicar=false\n'))                 # sem e-mail de falha
+        self.assertIn('produtos caíram de 1000 para 600', self.ultimo_motivo)              # motivo vai para o aviso (issue)
         self.assertEqual(self._rodar(base, caiu, '--forcar'), (0, 'publicar=true\n'))
+        self.assertIn('à força', self.ultimo_motivo)
         self.assertEqual(self._rodar(base, self.dados(990, 690)), (0, 'publicar=true\n'))
+        self.assertEqual(self.ultimo_motivo, '')
 
     def test_forcar_nao_publica_json_ruim(self):
         base = self.dados(1000, 700)
         for ruim in ('{"produtos": [', '', json.dumps({'produtos': []}), '[]'):
             self.assertEqual(self._rodar(base, ruim, '--forcar'), (1, 'publicar=false\n'), ruim)
+            self.assertTrue(self.ultimo_motivo)
+            self.assertNotIn('\n', self.ultimo_motivo)
 
 
 if __name__ == '__main__':

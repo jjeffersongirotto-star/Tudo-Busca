@@ -17,6 +17,7 @@ on:
         default: false
 permissions:
   contents: write
+  issues: write   # aviso (uma issue só) quando a coleta não é publicada
 concurrency:
   group: coleta-agendada
   cancel-in-progress: false
@@ -58,6 +59,7 @@ jobs:
             python -m coleta.checar_publicacao /tmp/base/dados.json /tmp/base/novo.json
           fi
       - name: Publicar no ramo dados-coleta
+        id: publicar
         if: steps.checar.outputs.publicar == 'true'
         run: |
           git config user.name "github-actions[bot]"
@@ -71,3 +73,15 @@ jobs:
           git add dados.json banco.json info.json
           git commit -qm "Coleta agendada $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf origin HEAD:dados-coleta
+      - name: Avisar o dono se não publicou (uma issue só; fecha sozinha quando voltar a publicar)
+        # Roda sempre que a conferência rodou (inclusive quando ela falhou por arquivo ruim). Se a coleta em si falhou,
+        # a conferência nem roda e o próprio GitHub já manda o e-mail de falha da execução.
+        if: always() && steps.checar.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DONO: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PUBLICOU: ${{ steps.checar.outputs.publicar == 'true' && steps.publicar.outcome == 'success' }}
+          MOTIVO: ${{ steps.checar.outputs.publicar == 'true' && 'o envio para o ramo dados-coleta falhou' || steps.checar.outputs.motivo }}
+        run: bash .github/scripts/aviso-coleta.sh
