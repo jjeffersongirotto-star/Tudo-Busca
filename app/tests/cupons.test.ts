@@ -238,3 +238,19 @@ describe('produtos da página do cupom (link conferido na coleta)', () => {
     expect([pc.melhor, pc.talvez, pc.talvezOutros.length]).toEqual([null, null, 0]);
   });
 });
+
+describe('cache por produto', () => {
+  it('mesmo id e preço, vendedor diferente no Zoom: cupons da loja certa (o cache não mistura)', () => {
+    const cupons: Cupom[] = [
+      {id: 'k', loja: 'KaBuM!', codigo: 'K10', descricao: 'R$ 10 OFF em notebooks acima de R$ 100'},
+      {id: 'a', loja: 'Amazon', codigo: 'A20', descricao: 'R$ 20 OFF em notebooks acima de R$ 100'},
+    ];
+    const base: Produto = {id: 'zoom-1', nome: 'Notebook X', loja: 'Zoom/Buscapé', precoNum: 3000, secao: 'computadores', item: ''};
+    const k = cuponsDaLoja(cupons, {...base, vendedor: 'KaBuM!'}).map(x => x.c.id);
+    const a = cuponsDaLoja(cupons, {...base, vendedor: 'Amazon'}).map(x => x.c.id);
+    expect(k).toEqual(['k']);
+    expect(a).toEqual(['a']);
+    expect(precoComCupom(cupons, {...base, vendedor: 'Amazon'}).melhor?.c.id).toBe('a');
+    expect(precoComCupom(cupons, {...base, vendedor: 'KaBuM!'}).melhor?.c.id).toBe('k');
+  });
+});

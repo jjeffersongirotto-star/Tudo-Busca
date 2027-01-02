@@ -35,6 +35,11 @@ def classificar_tv(nome):
         return None
     if re.search(r'suporte\s+(?:de\s+parede\s+)?para|controle\s+remoto|conversor|tv\s?box', n, re.I):
         return None
+    # móveis (painel, estante, rack…) e suportes que começam pelo nome do móvel: "Painel Tv 65 Polegadas…", "Painel Jaspe Para Tv…",
+    # "Painel de TV Sala de Reunião…". "Painel" depois do "TV" é da tela ("Smart Tv … Com Painel Antirreflexo", "tela painel led")
+    if re.search(r'\b(?:pain[eé]is|painel|estante|rack|suporte|m[oó]vel|bancada|aparador|buffet|nicho|prateleira)\b', n[:m.start()], re.I) or \
+            re.search(r'\bpainel\s+(?:\w+\s+){0,3}?(?:para|de|p/)\s+(?:sala\s+|a\s+)?(?:tv|televis)|\bpainel\s+(?:suspenso|ripado|home)', n, re.I):
+        return None
     # móveis (estante, painel, rack, home…) citam "para TV até 65 polegadas"
     if re.search(r'\b(?:estante|pain[eé]is?|rack|m[oó]vel|home\s+(?:para|suspens|theater)|aparador|buffet|bancada|mesa\s+para|cumaru|opala|freij[oó])\b|^\s*home\b', n, re.I):
         return None
@@ -44,11 +49,13 @@ def classificar_tv(nome):
     pol = int(pol.group(1))
     res = '8K' if re.search(r'\b8k\b', n, re.I) else '4K' if re.search(r'\b4k\b|uhd|ultra\s?hd|2160', n, re.I) else \
         'Full HD' if re.search(r'full\s?hd|\bfhd\b|1080', n, re.I) else 'HD' if re.search(r'\bhd\b|720', n, re.I) else ''
-    painel = 'OLED' if re.search(r'\boled\b|qd-?oled', n, re.I) else 'Mini LED' if re.search(r'mini\s?-?led|neo\s?qled|qd-?mini', n, re.I) else \
-        'QNED' if re.search(r'\bqned\b', n, re.I) else 'QLED' if re.search(r'\bqled\b|quantum\s+dot|crystal\s+uhd', n, re.I) else \
-        'NanoCell' if re.search(r'nano\s?cell|\bnano\b(?!\s?(?:sim|chip))', n, re.I) else 'LED'
+    # o tipo de tela vem muitas vezes grudado no código do modelo ("LG QNED73", "OLED55C4", "43NANO80", "HiQLED"):
+    # por isso não se exige fim de palavra depois da sigla, só que ela não seja pedaço de outra palavra antes
+    painel = 'OLED' if re.search(r'(?<![a-z])oled|qd-?oled', n, re.I) else 'Mini LED' if re.search(r'mini\s?-?led|neo\s?qled|qd-?mini', n, re.I) else \
+        'QNED' if re.search(r'(?<![a-z])qned', n, re.I) else 'QLED' if re.search(r'(?<![a-z])qled|hi-?qled|quantum\s+dot|crystal\s+uhd', n, re.I) else \
+        'NanoCell' if re.search(r'nano\s?cell|(?<![a-z])nano(?![a-z])(?!\s?(?:sim|chip))', n, re.I) else 'LED'
     # "Crystal UHD" da Samsung é LED comum (não é QLED): corrige
-    if painel == 'QLED' and re.search(r'crystal\s+uhd', n, re.I) and not re.search(r'\bqled\b', n, re.I):
+    if painel == 'QLED' and re.search(r'crystal\s+uhd', n, re.I) and not re.search(r'(?<![a-z])qled|hi-?qled', n, re.I):
         painel = 'LED'
     hz = re.search(r'(\d{2,3})\s?hz', n, re.I)
     hz = int(hz.group(1)) if hz and 50 <= int(hz.group(1)) <= 480 else None

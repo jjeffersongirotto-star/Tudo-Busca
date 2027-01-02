@@ -9,7 +9,10 @@ A lista é ordenada por preço (com cupom); não há nota de oferta.
 import re
 
 RUIM = re.compile(r'\busad[oa]s?\b|recondicionad|seminov|semi-nov|vitrine|open\s*box|mostru[aá]rio|defeito|retirada\s+de\s+pe[cç]as'
-                  r'|\bpe[cç]as?\s+de\s+reposi|replica|r[eé]plica|para\s+retirada', re.I)
+                  r'|\bpe[cç]as?\s+de\s+reposi|replica|r[eé]plica|para\s+retirada'
+                  # não é novo de fábrica ("Novo com caixa aberta" do Mercado Livre, "Refurbished"); igual ao RUIM dos games,
+                  # mas sem "desbloqueado" (em peças/TVs isso não quer dizer produto alterado)
+                  r'|\brefurb|caixa\s+aberta', re.I)
 
 MARCAS = ['Kingston Fury', 'Kingston', 'Crucial', 'Samsung', 'Western Digital', 'WD Black', 'WD', 'Seagate', 'SanDisk', 'Corsair', 'XPG', 'ADATA',
           'Lexar', 'Patriot', 'HyperX', 'TeamGroup', 'Team Group', 'T-Force', 'Netac', 'Hikvision', 'Husky', 'Redragon', 'Logitech', 'Razer',

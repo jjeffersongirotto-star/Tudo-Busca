@@ -10,6 +10,7 @@ import { versaoCurta } from '@/logica/versao';
 import { infoOta, progressoOta, fmtBytes } from '@/logica/ota';
 import { SERVIDOR_PUBLICO } from '@/dados/api';
 import { VERSAO_APP } from '@/versaoApp';
+import { avisoIdade } from '@/logica/idadeDados';
 
 const RELEASES = 'https://github.com/jjeffersongirotto-star/Tudo-Busca/releases/latest';
 
@@ -57,10 +58,21 @@ function BotaoInstalar({ estreito }: { estreito: boolean }) {
   );
 }
 
+/** Relógio que muda a cada minuto: o aviso de preços velhos aparece mesmo com o app aberto há horas. */
+function useAgora(passoMs = 60_000) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), passoMs);
+    return () => clearInterval(t);
+  }, [passoMs]);
+  return agora;
+}
+
 export function Topo() {
   const {dados} = useApp();
   const {width} = useWindowDimensions();
   const estreito = width <= 500;
+  const velho = avisoIdade(dados.ultimaAtualizacao, useAgora());
   return (
     <View style={[st.header, estreito && {paddingHorizontal: 12, paddingVertical: 10}]}>
       <View style={{flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0}}>
@@ -72,6 +84,10 @@ export function Topo() {
           <T style={{fontSize: estreito ? 11.5 : 12.5, color: C.sub, marginTop: 2}} numberOfLines={1}>
             Atualizado em <T peso="semi" style={{fontSize: estreito ? 11.5 : 12.5}} testID="ultimaAtualizacao">{dados.ultimaAtualizacaoTexto || dados.ultimaAtualizacao || '—'}</T>
           </T>
+          {velho ? (
+            <T style={{fontSize: estreito ? 11.5 : 12.5, color: '#fcd34d', marginTop: 2}} numberOfLines={2}
+              testID="avisoDadosVelhos" accessibilityLiveRegion="polite">⚠️ {velho}</T>
+          ) : null}
         </View>
       </View>
       {/* flex-start: os dois botões redondos (46px) ficam na mesma linha; a versão fica embaixo do ⟳ */}

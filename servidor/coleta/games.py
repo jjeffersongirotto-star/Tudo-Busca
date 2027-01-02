@@ -17,7 +17,7 @@ import time
 from urllib.parse import quote, unquote
 
 from . import kabum as kabum_mod, zoom as zoom_mod
-from .categorias import ITENS, classificar
+from .categorias import ITENS, classificar_item
 from .util import aplicar_preco, imagem_ok, next_data, num
 
 log = logging.getLogger('coleta')
@@ -207,11 +207,36 @@ async def mercadolivre(http, termo):
     if not html or 'suspicious-traffic' in html[:3000] or 'bot-interceptor' in html:
         return None
     out = []
-    for m in re.finditer(r'"polycard":\{"unique_id":"[^"]*","metadata":\{"id":"(MLB\d+)".*?"url":"([^"]+)".*?"text":"([^"]{10,200})".*?"current_price":\{"value":([\d.]+)', html, re.S):
+    # os textos vêm de um JSON dentro do HTML: "(?:[^"\\]|\\.)" aceita aspas escapadas (\") e o texto é desescapado
+    # depois (\u002F → /, \" → "); sem isso os links saíam com "\u002F" e nomes como 'Switch Neon 6.2\' ficavam cortados
+    for m in re.finditer(r'"polycard":\{"unique_id":"[^"]*","metadata":\{"id":"(MLB\d+)".*?"url":"((?:[^"\\]|\\.)+)".*?'
+                         r'"text":"((?:[^"\\]|\\.){10,200})".*?"current_price":\{"value":([\d.]+)', html, re.S):
         mid, url, nome, por = m.groups()
+        url, nome = _limpar_json(url), _limpar_json(nome)
         out.append({'id': 'ml-' + mid, 'loja': 'Mercado Livre', 'vendedor': '', 'nome': nome, 'url': 'https://' + url.lstrip('/') if not url.startswith('http') else url,
                     'preco': float(por)})
     return out or None
+
+
+def _limpar_json(t):
+    """Desfaz os escapes de um texto tirado de dentro de um JSON (\\u002F, \\/, \\", \\\\…). Também conserta textos já
+    gravados com o escape (anúncios do Mercado Livre de coletas anteriores). Texto sem barra invertida volta igual."""
+    if not t or '\\' not in t:
+        return t
+    try:
+        t = json.loads('"' + t + '"')
+    except ValueError:   # escape incompleto (texto cortado): troca só os \uXXXX e \/ que dá para ler
+        t = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), t)
+        t = re.sub(r'\\([/"\\])', r'\1', t).rstrip('\\')
+    return _sem_surrogate_solto(t)
+
+
+def _sem_surrogate_solto(t):
+    """Emoji escapado vem em dois pedaços (\\uD83D\\uDE00): junta o par num caractere só e descarta metade solta (texto
+    cortado no meio do emoji). Um surrogate solto no texto faz o json.dump/salvar quebrar com UnicodeEncodeError."""
+    if not re.search('[\ud800-\udfff]', t):
+        return t
+    return t.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'ignore')
 
 
 # ---------------------------------------------------------------- lojas VTEX que vendem games (API pública de catálogo)
@@ -260,9 +285,10 @@ LOJAS = [  # (nome mostrado no andamento, função, prefixo do id do anúncio)
 
 def _montar(raw, item, cfg, hoje_txt):
     """Anúncio cru → produto da página (ou None se não for do item)."""
-    info = classificar(item, raw['nome'], raw.get('preco'))
+    item, info = classificar_item(item, raw['nome'], raw.get('preco'), raw.get('url', ''))
     if info is None:
         return None
+    cfg = ITENS[item]   # a carcaça de controle muda de item (vai para os acessórios)
     n = {'id': f"g-{item}-{raw['id']}", 'secao': cfg['secao'], 'sub': cfg['sub'], 'item': item, 'tipo': cfg['nome'],
          'loja': raw['loja'], 'vendedor': raw.get('vendedor') or '', 'nome': raw['nome'], 'url': raw['url'], 'imagem': raw.get('imagem') or '',
          'modelo': info['modelo'], 'marca': info['marca'], 'original': info['original'], 'kit': info['kit'], 'edicao': info['edicao']}
@@ -288,6 +314,40 @@ def _montar(raw, item, cfg, hoje_txt):
     specs['Coletado em'] = hoje_txt
     n['specs'] = specs
     return n
+
+
+def _revisar(a):
+    """Anúncio mantido da coleta anterior (a loja não respondeu agora) passa de novo pela classificação atual: assim as
+    correções (escapes do Mercado Livre, móveis "Painel TV", console destravado/recondicionado, painel QNED…) valem
+    também para o que já estava publicado. Devolve o anúncio revisado ou None se ele não é mais do item."""
+    item = a.get('item')
+    if item not in ITENS:
+        return a
+    a = dict(a)
+    a['nome'], a['url'] = _limpar_json(a.get('nome') or ''), _limpar_json(a.get('url') or '')
+    novo_item, info = classificar_item(item, a['nome'], a.get('precoNum'), a['url'])
+    if info is None:
+        return None
+    cfg = ITENS[novo_item]
+    if novo_item != item:
+        a['id'] = f"g-{novo_item}-" + a['id'][len(f'g-{item}-'):]
+        a.update(item=novo_item, secao=cfg['secao'], sub=cfg['sub'], tipo=cfg['nome'])
+    a.update(modelo=info['modelo'], marca=info['marca'], original=info['original'], kit=info['kit'], edicao=info['edicao'])
+    if cfg.get('grupo') == 'modelo':
+        a['grupo'] = info['modelo']
+    else:
+        a.pop('grupo', None)
+    c = info.get('campos') or {}
+    a.update(c)
+    specs = dict(a.get('specs') or {})
+    if 'Anúncio (título)' in specs:
+        specs['Anúncio (título)'] = a['nome']
+    specs['Modelo identificado'] = info['modelo'] + (' · ' + info['edicao'] if info['edicao'] else '')
+    if 'tvPainel' in c:
+        specs['Tela'] = f"{c['telaPol']}\" · {c.get('tvRes') or 'resolução não informada'} · {c['tvPainel']}"
+    specs['Marca'] = info['marca']
+    a['specs'] = specs
+    return a
 
 
 def _cortar(lista, maximo=MAX_POR_LOJA):
@@ -357,8 +417,10 @@ async def coletar(http, anteriores, status, hoje_txt, data_ant, secoes=('games',
     for nome, prefixo, lista in res:
         dela = [a for a in anteriores if a['id'].startswith(f"g-{a.get('item', '')}-{prefixo}")]
         if lista is None:
-            for a in dela:  # loja não respondeu: fica a coleta anterior, marcada
-                a = dict(a)
+            for a in dela:  # loja não respondeu: fica a coleta anterior, marcada (e revista pela classificação atual)
+                a = _revisar(a)
+                if a is None:
+                    continue
                 a['precoAntigo'] = True
                 a['specs'] = dict(a.get('specs') or {}, **{'Fonte do preço': f'Preço da coleta de {data_ant}: {nome} não respondeu nesta atualização.'})
                 final.append(a)

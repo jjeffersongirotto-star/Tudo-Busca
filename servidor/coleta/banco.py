@@ -9,6 +9,8 @@ Arquivo JSON: {"produtos": {id: {...}}, "modelos": {codigo: {...}}}
 """
 import json
 import re
+import threading
+from functools import wraps
 from pathlib import Path
 
 # Campos de hardware que o banco guarda e completa
@@ -41,8 +43,19 @@ def codigo_modelo(n):
     return max(achados, key=len) if achados else ''
 
 
+def _travado(f):
+    """A sincronização com o GitHub e a coleta rodam em threads: quem lê ou grava o banco espera a vez (evita, por exemplo,
+    salvar() percorrendo o dicionário enquanto mesclar() acrescenta produtos — "dictionary changed size during iteration")."""
+    @wraps(f)
+    def g(self, *a, **k):
+        with self._trava:
+            return f(self, *a, **k)
+    return g
+
+
 class Banco:
     def __init__(self, caminho, semente=None):
+        self._trava = threading.RLock()
         self.caminho = Path(caminho)
         self.d = {'produtos': {}, 'modelos': {}}
         for p in (self.caminho, Path(semente) if semente else None):
@@ -55,6 +68,7 @@ class Banco:
         self.d.setdefault('produtos', {})
         self.d.setdefault('modelos', {})
 
+    @_travado
     def completar(self, n):
         """Preenche campos vazios de n com o banco. Retorna a lista (legível) do que foi completado."""
         fontes = [self.d['produtos'].get(n['id'], {})]
@@ -77,6 +91,7 @@ class Banco:
             n.pop('doBanco', None)
         return usados
 
+    @_travado
     def aprender(self, n, data, modelos=True):
         """Guarda o que se sabe de n (dado novo substitui o antigo; vazio não apaga nada).
         modelos=False: só guarda o produto e o histórico de preço (usado para o que não é computador)."""
@@ -101,6 +116,7 @@ class Banco:
             if n['id'] not in mod['ids']:
                 mod['ids'].append(n['id'])
 
+    @_travado
     def mesclar(self, outro):
         """Junta outro banco (ex.: o da coleta agendada no GitHub): o que foi visto por último vale; nada é apagado.
         Retorna quantos produtos foram acrescentados ou atualizados."""
@@ -135,12 +151,14 @@ class Banco:
                     n += chave == 'produtos'
         return n
 
+    @_travado
     def salvar(self):
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.caminho.with_suffix('.tmp')
         tmp.write_text(json.dumps(self.d, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         tmp.replace(self.caminho)
 
+    @_travado
     def historico(self, i):
         """(menor preço já visto, data) do produto i, ou (None, None)."""
         hist = (self.d['produtos'].get(i) or {}).get('precos') or []
@@ -149,5 +167,6 @@ class Banco:
         data, preco = min(hist, key=lambda h: h[1])
         return preco, data
 
+    @_travado
     def resumo(self):
         return {'produtos': len(self.d['produtos']), 'modelos': len(self.d['modelos'])}

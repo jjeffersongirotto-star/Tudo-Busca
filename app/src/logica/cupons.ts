@@ -85,11 +85,14 @@ export function validadeCupom(c: Cupom, hoje = new Date()): Date | null {
   });
 }
 /** Cupom que ainda vale: não foi marcado como expirado na coleta e a data de validade (se houver) não passou. */
-export function vigente(c: Cupom, hoje = new Date()): boolean {
+export function vigente(c: Cupom, hoje?: Date): boolean {
   if (c.ativo === false) return false;
-  const v = validadeCupom(c, hoje);
-  return !v || v.getTime() >= hoje.getTime();
+  // fim da validade em ms, guardado por cupom (a data já fica guardada em validadeCupom): sem criar Date a cada chamada
+  let fim = fimValidade.get(c);
+  if (fim === undefined) { const v = validadeCupom(c, hoje); fim = v ? v.getTime() : Infinity; fimValidade.set(c, fim); }
+  return fim >= (hoje ? hoje.getTime() : Date.now());
 }
+const fimValidade = new WeakMap<Cupom, number>();
 const textoCupom = (c: Cupom) => ((c.descricao || '') + ' . ' + (c.regras || '') + (c.condicoes && c.condicoes !== 'Confira as regras no site da loja' && c.condicoes !== c.regras ? ' . ' + c.condicoes : ''));
 const semExclusoes = (t: string) => t.replace(/n[aã]o\s+(?:[eé]\s+)?(?:aplic[aá]vel|v[aá]lid[oa]|vale|se\s+aplica|cumulativ[oa])[^.;!]*/gi, ' ').replace(/exceto[^.;!]*/gi, ' ');
 
@@ -306,12 +309,16 @@ export function avaliarCupom(c: Cupom, n: Produto): Avaliacao {
 }
 
 export interface CupomDoProduto { c: Cupom; e: Escopo; a: Avaliacao; geral: boolean }
+/** Chave dos caches por produto: todo campo do produto que muda o resultado (preço, seção/item, loja e vendedor — no
+ *  Zoom a loja do cupom é o vendedor —, nome e marca para "cupom de outra marca/modelo", url/id para o link do cupom). */
+const chaveDoProduto = (n: Produto) =>
+  [n.id, n.precoNum, n.secao, n.item, n.loja, n.vendedor, n.nome, n.marca, n.url].map(v => v ?? '').join('\u0001');
 /** Cupons ativos da loja do produto que valem para ele: do item → gerais → de seleção. */
 const cacheDaLoja = new WeakMap<Cupom[], Map<string, CupomDoProduto[]>>();
 export function cuponsDaLoja(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   let m = cacheDaLoja.get(cupons);
   if (!m) cacheDaLoja.set(cupons, m = new Map());
-  const k = `${n.id}|${n.precoNum}|${n.secao || ''}|${n.item || ''}`;
+  const k = chaveDoProduto(n);
   let r = m.get(k);
   if (!r) { r = cuponsDaLojaCalc(cupons, n); m.set(k, r); }
   return r;
@@ -328,10 +335,24 @@ export function naoFuncionaramPara(n: Produto): string[] {
   const ini = `${lojaCupomDe(n)}|`, fim = `|${tipoDoProduto(n)}`;
   return [...NAO_FUNCIONOU].filter(k => k.startsWith(ini) && k.endsWith(fim)).map(k => k.slice(ini.length, k.length - fim.length));
 }
+/** Cupons da lista separados por loja (na ordem da lista), uma vez por array de cupons: cada produto só olha os da sua loja. */
+const cachePorLoja = new WeakMap<Cupom[], Map<string, Cupom[]>>();
+function cuponsDaLojaBrutos(cupons: Cupom[], loja: string): Cupom[] {
+  let m = cachePorLoja.get(cupons);
+  if (!m) {
+    cachePorLoja.set(cupons, m = new Map());
+    for (const c of cupons) {
+      const l = lojaDoCupom(c);
+      const a = m.get(l);
+      if (a) a.push(c); else m.set(l, [c]);
+    }
+  }
+  return m.get(loja) || [];
+}
 function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
   const loja = lojaCupomDe(n);
   const ordemAval = (a: Avaliacao) => a.atinge === false ? 2 : a.estimado != null ? 0 : 1;
-  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja && !(NAO_FUNCIONOU.size && NAO_FUNCIONOU.has(chaveNaoFuncionou(c.codigo || c.id, n))))
+  return cuponsDaLojaBrutos(cupons, loja).filter(c => vigente(c) && !(NAO_FUNCIONOU.size && NAO_FUNCIONOU.has(chaveNaoFuncionou(c.codigo || c.id, n))))
     .map(c => ({c, e: escopoCupom(c, n)})).filter(x => PESO_ESCOPO[x.e.tipo])
     .map(x => {
       const min = minimoCupom(x.c);
@@ -342,7 +363,7 @@ function cuponsDaLojaCalc(cupons: Cupom[], n: Produto): CupomDoProduto[] {
 }
 export function cuponsForaDaLoja(cupons: Cupom[], n: Produto): number {
   const loja = lojaCupomDe(n);
-  return cupons.filter(c => vigente(c) && lojaDoCupom(c) === loja && !PESO_ESCOPO[escopoCupom(c, n).tipo]).length;
+  return cuponsDaLojaBrutos(cupons, loja).filter(c => vigente(c) && !PESO_ESCOPO[escopoCupom(c, n).tipo]).length;
 }
 /** Melhor preço estimado com algum cupom da loja (para o card). */
 export function melhorComCupom(cupons: Cupom[], n: Produto): CupomDoProduto | null {
@@ -388,7 +409,7 @@ const cachePreco = new WeakMap<Cupom[], Map<string, PrecoComCupom>>();
 export function precoComCupom(cupons: Cupom[], n: Produto): PrecoComCupom {
   let m = cachePreco.get(cupons);
   if (!m) cachePreco.set(cupons, m = new Map());
-  const k = `${n.id}|${n.precoNum}|${n.secao || ''}|${n.item || ''}`;
+  const k = chaveDoProduto(n);
   let r = m.get(k);
   if (!r) { r = precoComCupomCalc(cupons, n); m.set(k, r); }
   return r;

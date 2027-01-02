@@ -85,20 +85,33 @@ def _quando(d):
 
 async def sincronizar_github(forcar=False):
     """Se a coleta agendada do GitHub for mais nova que os dados do servidor, passa a usá-la (é dela que vêm KaBuM! e
-    Amazon, que recusam o Render); o banco de dados do GitHub é juntado ao do servidor. No máximo a cada 10 min."""
+    Amazon, que recusam o Render); o banco de dados do GitHub é juntado ao do servidor. No máximo a cada 10 min.
+    Quem chama precisa estar com a _trava: a sincronização grava BANCO e dados.json, como a coleta."""
     if not forcar and time.time() - _sinc['em'] < 600:
         return
-    _sinc['em'] = time.time()
     try:
         async with httpx.AsyncClient(timeout=20, headers={'User-Agent': 'tudo-busca'}) as c:
             t = f'?t={int(time.time() // 300)}'
             rd, rb = await asyncio.gather(c.get(f'{COLETA_GITHUB}/dados.json{t}'), c.get(f'{COLETA_GITHUB}/banco.json{t}'))
         # ler e juntar ~12 MB de JSON é trabalho pesado: fica numa thread, para o servidor seguir respondendo
         await asyncio.to_thread(_adotar_github, rd, rb)
+        _sinc['em'] = time.time()   # só conta como feita se deu certo: se falhou, a próxima coleta tenta de novo
     except Exception as e:  # sem GitHub, segue com o que tem
         log.warning('sincronização com a coleta do GitHub falhou: %s', e)
     finally:
         liberar_memoria()
+
+
+async def sincronizar_ao_ligar():
+    """Sincronização de quando o servidor liga. Fica na mesma fila (_trava) das coletas: uma coleta disparada logo ao acordar
+    (keepalive ou ⟳) espera ela terminar e parte dos dados e do banco já trazidos do GitHub, em vez de rodar junto e
+    gravar por cima (antes as duas mexiam no BANCO e no dados.json ao mesmo tempo, em threads diferentes)."""
+    async with _trava:
+        # uma coleta que pegou a trava antes já sincronizou há pouco: não baixa e junta os ~12 MB de novo
+        if time.time() - _sinc['em'] < 600:
+            log.info('sincronização ao ligar pulada: já feita há %.0f s', time.time() - _sinc['em'])
+            return
+        await sincronizar_github(forcar=True)
 
 
 def _adotar_github(rd, rb):
@@ -415,6 +428,6 @@ def saude():
 async def iniciar():
     # nas janelas de atualização (8-9, 12-13, 16-17, 20-21 de Brasília) fica acordado e roda uma coleta
     keepalive.iniciar(ao_abrir=lambda: asyncio.get_running_loop().create_task(coletar()))
-    asyncio.get_running_loop().create_task(sincronizar_github(forcar=True))  # recupera dados e banco da coleta do GitHub
+    asyncio.get_running_loop().create_task(sincronizar_ao_ligar())  # recupera dados e banco da coleta do GitHub
     if os.environ.get('COLETAR_AO_INICIAR') == '1':
         asyncio.get_running_loop().create_task(coletar())
